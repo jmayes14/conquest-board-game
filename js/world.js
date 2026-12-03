@@ -5,10 +5,10 @@ export async function loadWorld(url = "data/world.json") {
   const data = await (await fetch(url)).json();
   const territories = data.countries.map((c, i) => ({
     id: i, code: c.id, name: c.name, flag: c.flag, capital: c.capital, region: c.region,
-    adj: c.adj, polys: c.polys, label: c.label, size: c.size,
+    adj: c.adj, polys: c.polys, label: c.label, size: c.size, capitalXY: c.capitalXY,
   }));
   return {
-    territories, regions: data.regions, seaLinks: data.sea, other: data.other, source: data.source,
+    territories, regions: data.regions, seaLinks: data.sea, other: data.other, cities: data.cities, source: data.source,
     regionColor: r => REGION_COLORS[r % REGION_COLORS.length],
   };
 }

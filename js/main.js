@@ -222,7 +222,8 @@ async function doAttack(keepGoing) {
     if (!r) break;
     battle = r;
     if (r.aLoss) board.flash(r.from, "#ff3b3b");
-    if (r.dLoss) board.flash(r.to, r.captured ? "#ffffff" : "#ff3b3b");
+    if (r.captured) board.capture(r.to, r.from, P(r.defender).color);
+    else if (r.dLoss) board.flash(r.to, "#ff3b3b");
     if (r.captured) moveN = S.pending ? S.pending.max : 1;
     refresh();
     if (!keepGoing || r.captured || S.armies[sel] < 2) break;
@@ -265,8 +266,9 @@ async function runCpu() {
       sel = a.from; tgt = a.to;
       const r = G.attack(S, map, a.from, a.to); battle = r;
       if (r.aLoss) board.flash(r.from, "#ff3b3b");
-      if (r.dLoss) board.flash(r.to, r.captured ? "#ffffff" : "#ff3b3b");
-      wait = r.captured ? 700 : 420;
+      if (r.captured) board.capture(r.to, r.from, P(r.defender).color);
+      else if (r.dLoss) board.flash(r.to, "#ff3b3b");
+      wait = r.captured ? 900 : 420;
     }
     else if (a.type === "occupy") { G.occupy(S, map, a.n); sel = tgt = null; wait = 300; }
     else if (a.type === "endAttack") { G.endAttack(S); sel = tgt = battle = null; wait = 300; }

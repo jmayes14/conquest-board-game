@@ -12,7 +12,11 @@ makes the odds worse.
 - Crimea is drawn as part of Ukraine (UN General Assembly Resolution 68/262). The source data draws it as Russian, so the build script moves it.
 - Neighbors are real land borders, plus sea crossings under about 400 km, plus five ocean routes.
 - Other land (Greenland, Western Sahara, overseas territories) is shown in gray and isn't playable.
+- City lights: capitals and cities over 2.5 million people, from Natural Earth populated places v5.1.2 (Nauru has no official capital, so its light sits at its center).
 - Rebuild with `npm install && npm run build-world`, which writes `data/world.json`.
+
+## Look
+Game board with a gold-trimmed frame on a wooden table; an ocean with shallows and foam along the coasts; chip stacks for armies; city lights that brighten with more armies; a capture effect where the new owner's color spreads in from the attacker's side, followed by sparks.
 
 ## Run it
 Uses JavaScript modules, so it needs a tiny local web server (opening the file directly won't work):
@@ -38,5 +42,5 @@ Then open http://localhost:8771. Add `#watch` to the URL to watch three computer
 5. Secret objectives, secret red lines, Fallout cards
 6. Neutral countries (not everyone starts owning land)
 7. Online multiplayer (plan: Firebase, room codes)
-8. Polish: sound, 3D dice, start screen art
+8. Polish: ~~board, ocean, tokens, city lights, capture effect~~ (done); still to do: red line effect, sound, 3D dice
 9. Publish (GitHub Pages)

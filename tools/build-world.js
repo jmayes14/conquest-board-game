@@ -1,6 +1,7 @@
 // Builds data/world.json: every recognized country, flattened onto the game board.
 // Run with:  npm run build-world
-// Sources: Natural Earth via world-atlas@2.0.2 (shapes), mledoze world-countries (names, regions, land borders).
+// Sources: Natural Earth via world-atlas@2.0.2 (shapes), mledoze world-countries (names, regions, land borders),
+// Natural Earth populated places v5.1.2 (capitals, big cities; downloaded during the build).
 import { readFileSync, writeFileSync } from "node:fs";
 import { geoEqualEarth, geoPath, geoContains } from "d3-geo";
 import * as topo from "topojson-client";
@@ -156,9 +157,32 @@ const regions = regionNames.map((name, id) => {
 });
 countries.forEach(c => c.region = regionNames.indexOf(c.region));
 
+// city lights: each country's capital (bright) + very large cities (dim)
+// Natural Earth populated places, pinned to v5.1.2
+const PLACES = "https://cdn.jsdelivr.net/gh/nvkelso/natural-earth-vector@v5.1.2/geojson/ne_10m_populated_places_simple.geojson";
+const places = (await (await fetch(PLACES)).json()).features.map(f => f.properties);
+const A3 = { KOS: "UNK" };
+countries.forEach(c => {
+  const want = c.capital.toLowerCase();
+  const mine = places.filter(p => /Admin-0 capital/.test(p.featurecla) && (A3[p.adm0_a3] || p.adm0_a3) === c.id);
+  const hit = mine.find(p => p.name.toLowerCase() === want || p.nameascii.toLowerCase() === want)
+    || mine.find(p => p.featurecla === "Admin-0 capital")
+    || places.find(p => p.name.toLowerCase() === want || p.nameascii.toLowerCase() === want);
+  if (!hit) { console.log("no capital found for", c.name); return; }
+  const [x, y] = proj([hit.longitude, hit.latitude]);
+  c.capitalXY = [r2(x), r2(y)];
+});
+const owning = ([x, y]) => countries.findIndex(c => c.polys.some(poly => inside([x, y], poly[0]) && !poly.slice(1).some(h => inside([x, y], h))));
+const cities = [];
+places.filter(p => p.pop_max >= 2500000 && !/Admin-0 capital/.test(p.featurecla)).forEach(p => {
+  const xy = proj([p.longitude, p.latitude]).map(r2), t = owning(xy);
+  if (t >= 0) cities.push([t, ...xy]);
+});
+console.log("capitals:", countries.filter(c => c.capitalXY).length, "big cities:", cities.length);
+
 writeFileSync("data/world.json", JSON.stringify({
   source: "Natural Earth (world-atlas@2.0.2, 1:50m) + mledoze/world-countries; Equal Earth projection",
-  countries, regions, sea, other }));
+  countries, regions, sea, other, cities }));
 console.log(`${countries.length} countries, ${regions.length} regions, ${sea.length} sea links, ${other.length} other lands`);
 console.log("markers:", countries.filter(c => c.marker).map(c => c.name).join(", ") || "none");
 console.log(regions.map(r => `${r.name} ${r.territories.length} (+${r.bonus})`).join(" | "));

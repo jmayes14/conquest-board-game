@@ -1,11 +1,32 @@
-// The 3D world board: every country is a raised 3D shape on an ocean table.
-// Countries grow taller as they hold more armies.
+// The 3D world board: a game board on a table, with a living ocean, raised
+// countries, stacks of army tokens, city lights and a capture effect.
 import * as THREE from "three";
 import { MapControls } from "three/addons/controls/MapControls.js";
+import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
 
 const WHITE = new THREE.Color(1, 1, 1);
 const BASE_H = 0.3;
-const heightFor = n => BASE_H + 0.17 * Math.sqrt(n || 0);
+const heightFor = n => BASE_H + 0.09 * Math.sqrt(n || 0);
+// the playing area (ocean) on the board
+const OX0 = -66, OX1 = 66, OZ0 = -35, OZ1 = 29, OW = OX1 - OX0, OD = OZ1 - OZ0;
+const MAX_CHIPS = 16;
+const chipsFor = n => n <= 10 ? n : Math.min(MAX_CHIPS, 10 + Math.ceil(Math.log2(n / 10) * 3));
+
+// shared shader code: gives fragment shaders the world x/z position
+const VXZ_DECL = "varying vec2 vXZ;\n";
+function addWorldXZ(shader) {
+  shader.vertexShader = VXZ_DECL + shader.vertexShader.replace("#include <begin_vertex>",
+    "#include <begin_vertex>\nvXZ = (modelMatrix * vec4(transformed, 1.0)).xz;");
+  shader.fragmentShader = VXZ_DECL + shader.fragmentShader;
+}
+
+function glowTexture() {
+  const c = document.createElement("canvas"); c.width = c.height = 64;
+  const x = c.getContext("2d"), g = x.createRadialGradient(32, 32, 0, 32, 32, 32);
+  g.addColorStop(0, "rgba(255,255,255,1)"); g.addColorStop(0.25, "rgba(255,255,255,0.55)"); g.addColorStop(1, "rgba(255,255,255,0)");
+  x.fillStyle = g; x.fillRect(0, 0, 64, 64);
+  return new THREE.CanvasTexture(c);
+}
 
 export class WorldBoard {
   constructor(el, map) {
@@ -13,31 +34,37 @@ export class WorldBoard {
     this.onClick = null; this.onHover = null;
     this.hl = { selected: null, targets: new Set(), sources: new Set() };
     this.flashes = new Map();
+    this.inks = new Map();
+    this.glow = glowTexture();
 
     const r = this.renderer = new THREE.WebGLRenderer({ antialias: true });
     r.setPixelRatio(Math.min(devicePixelRatio, 2));
     r.shadowMap.enabled = true; r.shadowMap.type = THREE.PCFSoftShadowMap;
-    r.toneMapping = THREE.ACESFilmicToneMapping; r.toneMappingExposure = 1.05;
+    r.toneMapping = THREE.ACESFilmicToneMapping; r.toneMappingExposure = 1.0;
     el.appendChild(r.domElement);
 
     const scene = this.scene = new THREE.Scene();
-    scene.background = new THREE.Color(0x050d17);
-    scene.fog = new THREE.Fog(0x050d17, 110, 230);
+    scene.background = new THREE.Color(0x07090c);
+    scene.fog = new THREE.Fog(0x07090c, 150, 300);
+    // soft studio reflections on water, tokens and the frame
+    const pmrem = new THREE.PMREMGenerator(r);
+    scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
 
-    this.camera = new THREE.PerspectiveCamera(38, 1, 0.1, 600);
+    this.camera = new THREE.PerspectiveCamera(38, 1, 0.1, 800);
     const ctl = this.controls = new MapControls(this.camera, r.domElement);
     ctl.enableDamping = true; ctl.dampingFactor = 0.09;
     ctl.minDistance = 8; ctl.maxDistance = 260; ctl.maxPolarAngle = 1.15; ctl.zoomToCursor = true;
 
-    scene.add(new THREE.HemisphereLight(0xd6ebff, 0x1a2633, 0.95));
-    const sun = new THREE.DirectionalLight(0xffeccc, 2.2);
+    scene.add(new THREE.HemisphereLight(0xd6ebff, 0x1a2633, 0.55));
+    const sun = new THREE.DirectionalLight(0xffeccc, 2.0);
     sun.position.set(30, 70, 35); sun.castShadow = true;
     sun.shadow.mapSize.set(4096, 4096);
-    Object.assign(sun.shadow.camera, { left: -70, right: 70, top: 45, bottom: -45, near: 10, far: 200 });
+    Object.assign(sun.shadow.camera, { left: -75, right: 75, top: 45, bottom: -45, near: 10, far: 220 });
     sun.shadow.bias = -0.0004;
     scene.add(sun);
 
-    this.buildOcean(); this.buildOtherLands(); this.buildCountries(); this.buildSeaLinks(); this.buildLabels();
+    this.buildTable(); this.buildOcean(); this.buildOtherLands(); this.buildCountries();
+    this.buildSeaLinks(); this.buildTokens(); this.buildCityLights(); this.buildLabels(); this.buildSparks();
 
     this.ray = new THREE.Raycaster(); this.ptr = new THREE.Vector2();
     const dom = r.domElement;
@@ -56,8 +83,96 @@ export class WorldBoard {
     });
 
     this.resize(); addEventListener("resize", () => this.resize());
-    this.clock = new THREE.Clock();
+    this.clock = new THREE.Clock(); this.last = 0;
     r.setAnimationLoop(() => this.frame());
+  }
+
+  /* ---------- the table and the board's frame ---------- */
+  buildTable() {
+    // dark wood, drawn once on a canvas
+    const c = document.createElement("canvas"); c.width = c.height = 1024;
+    const x = c.getContext("2d");
+    x.fillStyle = "#24170f"; x.fillRect(0, 0, 1024, 1024);
+    for (let i = 0; i < 260; i++) {
+      const y0 = Math.random() * 1024, amp = 4 + Math.random() * 10, f = 0.002 + Math.random() * 0.004;
+      x.strokeStyle = Math.random() < 0.5 ? `rgba(0,0,0,${0.08 + Math.random() * 0.15})` : `rgba(120,80,45,${0.05 + Math.random() * 0.08})`;
+      x.lineWidth = 0.5 + Math.random() * 2.5; x.beginPath();
+      for (let px = 0; px <= 1024; px += 8) x.lineTo(px, y0 + Math.sin(px * f * Math.PI * 2 + i) * amp);
+      x.stroke();
+    }
+    const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace;
+    tex.wrapS = tex.wrapT = THREE.RepeatWrapping; tex.repeat.set(5, 5); tex.anisotropy = 8;
+    const table = new THREE.Mesh(new THREE.PlaneGeometry(700, 700), new THREE.MeshStandardMaterial({ map: tex, roughness: 0.75, envMapIntensity: 0.3 }));
+    table.rotation.x = -Math.PI / 2; table.position.y = -1.4; table.receiveShadow = true;
+    this.scene.add(table);
+
+    const R = 2.8, H = 1.5, y = -0.75 + H / 2 + 0.1; // rail thickness, height
+    const frameMat = new THREE.MeshStandardMaterial({ color: 0x14110e, roughness: 0.35, metalness: 0.2, envMapIntensity: 0.8 });
+    const goldMat = new THREE.MeshStandardMaterial({ color: 0xc9a14a, roughness: 0.28, metalness: 0.95 });
+    const box = (w, h, d, px, py, pz, m) => { const b = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m); b.position.set(px, py, pz); b.castShadow = b.receiveShadow = true; this.scene.add(b); };
+    box(OW + 2 * R, 1.0, OD + 2 * R, 0, -0.95, (OZ0 + OZ1) / 2, frameMat); // board base (top sits below the waves)
+    box(OW + 2 * R, H, R, 0, y, OZ0 - R / 2, frameMat);
+    box(OW + 2 * R, H, R, 0, y, OZ1 + R / 2, frameMat);
+    box(R, H, OD, OX0 - R / 2, y, (OZ0 + OZ1) / 2, frameMat);
+    box(R, H, OD, OX1 + R / 2, y, (OZ0 + OZ1) / 2, frameMat);
+    const ty = y + H / 2 + 0.02, tw = 0.22; // thin gold trim on the inner edge
+    box(OW + tw * 2, 0.06, tw, 0, ty, OZ0 - tw / 2, goldMat);
+    box(OW + tw * 2, 0.06, tw, 0, ty, OZ1 + tw / 2, goldMat);
+    box(tw, 0.06, OD, OX0 - tw / 2, ty, (OZ0 + OZ1) / 2, goldMat);
+    box(tw, 0.06, OD, OX1 + tw / 2, ty, (OZ0 + OZ1) / 2, goldMat);
+  }
+
+  /* ---------- ocean: shallow water and foam near every coast ---------- */
+  coastTexture() {
+    const W = 1024, H = 512, c = document.createElement("canvas"); c.width = W; c.height = H;
+    const x = c.getContext("2d");
+    x.fillStyle = "#000"; x.fillRect(0, 0, W, H); x.fillStyle = "#fff";
+    const tx = v => (v - OX0) / OW * W, tz = v => (v - OZ0) / OD * H;
+    const draw = polys => polys.forEach(poly => { x.beginPath(); poly.forEach(ring => ring.forEach(([a, b], i) => i ? x.lineTo(tx(a), tz(b)) : x.moveTo(tx(a), tz(b)))); x.fill("evenodd"); });
+    this.map.territories.forEach(T => draw(T.polys));
+    this.map.other.forEach(o => draw(o.polys));
+    const land = x.getImageData(0, 0, W, H).data, base = new Float32Array(W * H);
+    for (let i = 0; i < W * H; i++) base[i] = land[i * 4] / 255;
+    const blur = (src, r) => { // three box-blur passes ≈ a soft gaussian
+      let a = Float32Array.from(src), b = new Float32Array(W * H);
+      for (let pass = 0; pass < 3; pass++) {
+        for (let yy = 0; yy < H; yy++) { let s = 0; for (let xx = -r; xx < W + r; xx++) { s += a[yy * W + Math.min(W - 1, Math.max(0, xx + r))] - a[yy * W + Math.min(W - 1, Math.max(0, xx - r - 1))]; if (xx >= 0 && xx < W) b[yy * W + xx] = s / (2 * r + 1); } }
+        for (let xx = 0; xx < W; xx++) { let s = 0; for (let yy = -r; yy < H + r; yy++) { s += b[Math.min(H - 1, Math.max(0, yy + r)) * W + xx] - b[Math.min(H - 1, Math.max(0, yy - r - 1)) * W + xx]; if (yy >= 0 && yy < H) a[yy * W + xx] = s / (2 * r + 1); } }
+      }
+      return a;
+    };
+    const wide = blur(base, 5), near = blur(base, 1);
+    const out = new Uint8Array(W * H * 4);
+    for (let i = 0; i < W * H; i++) { out[i * 4] = Math.min(255, wide[i] * 255 * 1.6); out[i * 4 + 1] = near[i] * 255; out[i * 4 + 3] = 255; }
+    const tex = new THREE.DataTexture(out, W, H); tex.magFilter = tex.minFilter = THREE.LinearFilter; tex.needsUpdate = true;
+    return tex;
+  }
+
+  buildOcean() {
+    const g = new THREE.PlaneGeometry(OW, OD, 132, 64); g.rotateX(-Math.PI / 2); g.translate(0, 0, (OZ0 + OZ1) / 2);
+    this.waterPos = g.attributes.position; this.waterBase = Float32Array.from(this.waterPos.array);
+    const m = new THREE.MeshStandardMaterial({ color: 0x0b3d63, roughness: 0.22, metalness: 0.1, flatShading: true, envMapIntensity: 0.6 });
+    this.oceanU = { uCoast: { value: this.coastTexture() }, uTime: { value: 0 } };
+    m.onBeforeCompile = shader => {
+      Object.assign(shader.uniforms, this.oceanU);
+      addWorldXZ(shader);
+      shader.fragmentShader = "uniform sampler2D uCoast; uniform float uTime;\n" + shader.fragmentShader.replace("#include <color_fragment>", `#include <color_fragment>
+        vec2 cuv = vec2((vXZ.x - (${OX0.toFixed(1)})) / ${OW.toFixed(1)}, (vXZ.y - (${OZ0.toFixed(1)})) / ${OD.toFixed(1)});
+        vec4 co = texture2D(uCoast, cuv);
+        float wide = co.r, nearC = co.g;
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.03, 0.26, 0.33), smoothstep(0.0, 0.8, wide) * 0.8);
+        float bands = smoothstep(0.08, 0.4, wide) * (1.0 - smoothstep(0.55, 0.85, wide)) * pow(0.5 + 0.5 * sin(wide * 34.0 - uTime * 1.4), 8.0);
+        float edge = smoothstep(0.2, 0.5, nearC);
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.85, 0.95, 1.0), clamp(bands * 0.16 + edge * 0.38, 0.0, 1.0));`);
+    };
+    const water = new THREE.Mesh(g, m); water.receiveShadow = true;
+    this.scene.add(water);
+    // faint latitude / longitude grid, like an old map
+    const pos = [];
+    for (let x = -60; x <= 60; x += 7.5) pos.push(x, 0.08, OZ0 + 1, x, 0.08, OZ1 - 1);
+    for (let z = -30; z <= 24; z += 6) pos.push(OX0 + 1, 0.08, z, OX1 - 1, 0.08, z);
+    const gg = new THREE.BufferGeometry(); gg.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
+    this.scene.add(new THREE.LineSegments(gg, new THREE.LineBasicMaterial({ color: 0x8cc8ee, transparent: true, opacity: 0.08 })));
   }
 
   shapesOf(polys) {
@@ -67,8 +182,7 @@ export class WorldBoard {
       return s;
     });
   }
-  // flat outline segments at the top of a country (geometry space, y = 1)
-  outlineOf(polys) {
+  outlineOf(polys) { // flat outline at the top of a country (y = 1, scaled with the country)
     const pos = [];
     polys.forEach(p => p.forEach(ring => ring.forEach((a, i) => {
       const b = ring[(i + 1) % ring.length];
@@ -78,56 +192,55 @@ export class WorldBoard {
     return g;
   }
 
-  buildOcean() {
-    const g = new THREE.PlaneGeometry(320, 200, 160, 100); g.rotateX(-Math.PI / 2);
-    this.waterPos = g.attributes.position; this.waterBase = Float32Array.from(this.waterPos.array);
-    const m = new THREE.MeshStandardMaterial({ color: 0x0f4a73, roughness: 0.3, metalness: 0.15, flatShading: true });
-    const water = new THREE.Mesh(g, m); water.position.set(0, 0, -3); water.receiveShadow = true;
-    this.scene.add(water);
-    // faint latitude / longitude grid, like an old map
-    const pos = [];
-    for (let x = -60; x <= 60; x += 7.5) pos.push(x, 0.06, -32, x, 0.06, 26);
-    for (let z = -30; z <= 24; z += 6) pos.push(-62, 0.06, z, 62, 0.06, z);
-    const gg = new THREE.BufferGeometry(); gg.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
-    this.scene.add(new THREE.LineSegments(gg, new THREE.LineBasicMaterial({ color: 0x5fa8d8, transparent: true, opacity: 0.12 })));
-  }
-
-  buildOtherLands() { // Greenland, Western Sahara, territories: shown, but not part of the game
-    const mat = new THREE.MeshStandardMaterial({ color: 0x55606b, roughness: 0.9 });
+  buildOtherLands() { // Greenland, Western Sahara, territories: shown but not part of the game
+    const mat = new THREE.MeshStandardMaterial({ color: 0x4a535c, roughness: 0.9, envMapIntensity: 0.3 });
     this.map.other.forEach(o => {
       if (!o.polys.length) return;
       const g = new THREE.ExtrudeGeometry(this.shapesOf(o.polys), { depth: 1, bevelEnabled: false }); g.rotateX(-Math.PI / 2);
-      const m = new THREE.Mesh(g, mat); m.scale.y = 0.12; m.receiveShadow = true;
-      m.userData.other = o.name;
+      const m = new THREE.Mesh(g, mat); m.scale.y = 0.16; m.receiveShadow = true;
       this.scene.add(m);
     });
   }
 
+  /* ---------- countries, with an "ink spreading" capture effect ---------- */
   buildCountries() {
     const lineMat = new THREE.LineBasicMaterial({ color: 0x08111c, transparent: true, opacity: 0.55 });
+    const inkShader = function (shader) {
+      Object.assign(shader.uniforms, this.userData.ink);
+      addWorldXZ(shader);
+      shader.fragmentShader = "uniform vec3 uInkFrom; uniform vec2 uInkOrigin; uniform float uInkR;\n" + shader.fragmentShader
+        .replace("#include <color_fragment>", `#include <color_fragment>
+          float dInk = distance(vXZ, uInkOrigin);
+          float inkIn = 1.0 - smoothstep(uInkR - 0.35, uInkR, dInk);
+          float inkRim = smoothstep(uInkR - 0.9, uInkR - 0.15, dInk) * inkIn;
+          diffuseColor.rgb = mix(uInkFrom, diffuseColor.rgb, inkIn);`)
+        .replace("#include <emissivemap_fragment>", `#include <emissivemap_fragment>
+          totalEmissiveRadiance += diffuseColor.rgb * inkRim * 1.4;`);
+    };
     this.countries = this.map.territories.map(T => {
       const g = new THREE.ExtrudeGeometry(this.shapesOf(T.polys), { depth: 1, bevelEnabled: false });
       g.rotateX(-Math.PI / 2);
-      const top = new THREE.MeshStandardMaterial({ color: 0x888888, roughness: 0.55 });
-      const side = new THREE.MeshStandardMaterial({ color: 0x555555, roughness: 0.8 });
+      const top = new THREE.MeshStandardMaterial({ color: 0x888888, roughness: 0.6, envMapIntensity: 0.35 });
+      top.userData.ink = { uInkFrom: { value: new THREE.Color() }, uInkOrigin: { value: new THREE.Vector2() }, uInkR: { value: 1e4 } };
+      top.onBeforeCompile = inkShader;
+      const side = new THREE.MeshStandardMaterial({ color: 0x555555, roughness: 0.8, envMapIntensity: 0.25 });
       const mesh = new THREE.Mesh(g, [top, side]);
       mesh.castShadow = mesh.receiveShadow = true; mesh.userData.t = T.id;
       mesh.scale.y = BASE_H;
       mesh.add(new THREE.LineSegments(this.outlineOf(T.polys), lineMat));
       this.scene.add(mesh);
-      return { mesh, top, side, color: new THREE.Color(this.map.regionColor(T.region)), h: BASE_H, goal: BASE_H };
+      const verts = T.polys.flatMap(p => p[0]);
+      return { mesh, top, side, verts, color: new THREE.Color(this.map.regionColor(T.region)), h: BASE_H, goal: BASE_H };
     });
-    // a clear outline for the selected country
     this.selLine = new THREE.LineSegments(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({ color: 0xffe066, depthTest: false }));
     this.selLine.renderOrder = 20; this.scene.add(this.selLine);
   }
 
   buildSeaLinks() {
-    const mat = new THREE.LineDashedMaterial({ color: 0xcfe9ff, dashSize: 0.35, gapSize: 0.28, transparent: true, opacity: 0.55 });
+    const mat = new THREE.LineDashedMaterial({ color: 0xcfe9ff, dashSize: 0.35, gapSize: 0.28, transparent: true, opacity: 0.45 });
     this.map.seaLinks.forEach(([a, b, d]) => {
-      if (d < 0.45) return; // very short crossings are obvious already
+      if (d < 0.45) return;
       const A = this.map.territories[a], B = this.map.territories[b];
-      // join the two countries at their closest coasts
       const pa = new THREE.Vector3(A.label[0], 0.3, A.label[1]), pb = new THREE.Vector3(B.label[0], 0.3, B.label[1]);
       const arc = (p, q) => {
         const mid = p.clone().add(q).multiplyScalar(0.5); mid.y = 0.6 + p.distanceTo(q) * 0.12;
@@ -135,23 +248,72 @@ export class WorldBoard {
         line.computeLineDistances(); this.scene.add(line);
       };
       if (Math.abs(pa.x - pb.x) < 60) return arc(pa, pb);
-      // crosses the Pacific: leave one edge of the map and come back on the other
       const [w, e] = pa.x < pb.x ? [pa, pb] : [pb, pa], z = (pa.z + pb.z) / 2;
-      arc(w, new THREE.Vector3(-64, 0.3, z)); arc(e, new THREE.Vector3(64, 0.3, z));
+      arc(w, new THREE.Vector3(OX0 + 0.5, 0.3, z)); arc(e, new THREE.Vector3(OX1 - 0.5, 0.3, z));
     });
   }
 
-  buildLabels() { // army-count badges: same size on screen at any zoom
+  /* ---------- army tokens: a stack of game chips on every country ---------- */
+  buildTokens() {
+    const n = this.map.territories.length * MAX_CHIPS;
+    const geo = new THREE.CylinderGeometry(1, 1, 1, 28);
+    const mat = new THREE.MeshStandardMaterial({ roughness: 0.32, metalness: 0.25, envMapIntensity: 1.0 });
+    this.chips = new THREE.InstancedMesh(geo, mat, n);
+    this.chips.castShadow = true; this.chips.count = n; this.chips.frustumCulled = false;
+    this.chips.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    for (let i = 0; i < n; i++) this.chips.setColorAt(i, WHITE);
+    this.stacks = this.map.territories.map(T => ({ n: 0, show: 0, r: THREE.MathUtils.clamp(T.size * 0.07, 0.13, 0.32), drop: 0 }));
+    this.scene.add(this.chips);
+  }
+
+  /* ---------- city lights ---------- */
+  buildCityLights() {
+    const pts = [];
+    this.map.territories.forEach(T => pts.push({ t: T.id, x: (T.capitalXY || T.label)[0], z: (T.capitalXY || T.label)[1], cap: true }));
+    (this.map.cities || []).forEach(([t, x, z]) => pts.push({ t, x, z, cap: false }));
+    this.lightPts = pts;
+    const g = new THREE.BufferGeometry();
+    g.setAttribute("position", new THREE.Float32BufferAttribute(new Float32Array(pts.length * 3), 3));
+    g.setAttribute("color", new THREE.Float32BufferAttribute(new Float32Array(pts.length * 3), 3));
+    const m = new THREE.PointsMaterial({ size: 0.9, map: this.glow, vertexColors: true, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending });
+    this.lights = new THREE.Points(g, m); this.lights.renderOrder = 6;
+    this.scene.add(this.lights);
+  }
+
+  /* ---------- sparks for the capture effect ---------- */
+  buildSparks() {
+    const N = 900;
+    this.spark = { N, next: 0, pos: new Float32Array(N * 3), vel: new Float32Array(N * 3), life: new Float32Array(N), col: new Float32Array(N * 3) };
+    const g = new THREE.BufferGeometry();
+    g.setAttribute("position", new THREE.BufferAttribute(this.spark.pos, 3));
+    g.setAttribute("color", new THREE.BufferAttribute(new Float32Array(N * 3), 3));
+    const m = new THREE.PointsMaterial({ size: 0.45, map: this.glow, vertexColors: true, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending });
+    this.sparkPts = new THREE.Points(g, m); this.sparkPts.frustumCulled = false; this.sparkPts.renderOrder = 15;
+    this.scene.add(this.sparkPts);
+  }
+  burst(x, y, z, color, count = 70) {
+    const S = this.spark, c = new THREE.Color(color);
+    for (let k = 0; k < count; k++) {
+      const i = S.next; S.next = (S.next + 1) % S.N;
+      const a = Math.random() * Math.PI * 2, sp = 1.5 + Math.random() * 3.5;
+      S.pos.set([x, y, z], i * 3);
+      S.vel.set([Math.cos(a) * sp, 3 + Math.random() * 5, Math.sin(a) * sp], i * 3);
+      S.life[i] = 0.7 + Math.random() * 0.6;
+      const w = Math.random() < 0.3 ? WHITE : c;
+      S.col.set([w.r, w.g, w.b], i * 3);
+    }
+  }
+
+  buildLabels() { // small number badges, shown when zoomed in or when they matter
     this.labels = this.map.territories.map(T => {
       const cv = document.createElement("canvas"); cv.width = 128; cv.height = 72;
       const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace;
       const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, depthTest: false, transparent: true, sizeAttenuation: false }));
-      sp.scale.set(0.036, 0.02, 1); sp.renderOrder = 10; sp.position.set(T.label[0], 1, T.label[1]); sp.visible = false;
+      sp.scale.set(0.032, 0.018, 1); sp.renderOrder = 10; sp.position.set(T.label[0], 1, T.label[1]); sp.visible = false;
       this.scene.add(sp);
       return { sp, cv, tex, n: null, color: null };
     });
   }
-
   drawLabel(L, n, color) {
     const x = L.cv.getContext("2d");
     x.clearRect(0, 0, 128, 72);
@@ -162,17 +324,33 @@ export class WorldBoard {
     L.tex.needsUpdate = true;
   }
 
+  /* ---------- called by the game ---------- */
   update(S) {
     this.S = S;
     this.map.territories.forEach(T => {
-      const C = this.countries[T.id], L = this.labels[T.id];
+      const C = this.countries[T.id], L = this.labels[T.id], K = this.stacks[T.id];
       const col = S ? S.players[S.owner[T.id]].color : this.map.regionColor(T.region);
       C.color.set(col);
-      C.side.color.set(col).multiplyScalar(0.55);
+      C.side.color.set(col).multiplyScalar(0.5);
       C.goal = S ? heightFor(S.armies[T.id]) : BASE_H;
-      const n = S ? S.armies[T.id] : null;
+      const n = S ? S.armies[T.id] : 0;
+      const chips = chipsFor(n);
+      if (chips > K.n) K.drop = 1;
+      K.n = chips; K.color = col;
       if (S && (L.n !== n || L.color !== col)) { this.drawLabel(L, n, col); L.n = n; L.color = col; }
     });
+  }
+
+  // a country changes hands: the new color spreads from the attacker's side, then sparks
+  capture(t, from, oldColor) {
+    const C = this.countries[t], A = this.map.territories[from].label;
+    let o = C.verts[0], bd = Infinity;
+    C.verts.forEach(v => { const d = (v[0] - A[0]) ** 2 + (v[1] - A[1]) ** 2; if (d < bd) { bd = d; o = v; } });
+    let far = 0; C.verts.forEach(v => far = Math.max(far, Math.hypot(v[0] - o[0], v[1] - o[1])));
+    C.top.userData.ink.uInkFrom.value.set(oldColor);
+    C.top.userData.ink.uInkOrigin.value.set(o[0], o[1]);
+    C.top.userData.ink.uInkR.value = 0;
+    this.inks.set(t, { t0: performance.now(), far: far + 0.6, burst: false });
   }
 
   setHighlight(h) {
@@ -185,11 +363,7 @@ export class WorldBoard {
   }
 
   flash(t, color) { this.flashes.set(t, { c: new THREE.Color(color), t0: performance.now() }); }
-
-  focus(t) {
-    const [x, z] = this.map.territories[t].label;
-    this.focusTo = new THREE.Vector3(x, 0, z);
-  }
+  focus(t) { const [x, z] = this.map.territories[t].label; this.focusTo = new THREE.Vector3(x, 0, z); }
 
   pick(e) {
     const rect = this.renderer.domElement.getBoundingClientRect();
@@ -200,13 +374,11 @@ export class WorldBoard {
   }
 
   home() {
-    const a = this.el.clientWidth / this.el.clientHeight;
-    // step back until the whole world (about 120 wide) fits the screen
-    const fitW = 128 / (2 * Math.tan(THREE.MathUtils.degToRad(19)) * a), fitH = 62 / (2 * Math.tan(THREE.MathUtils.degToRad(19)));
-    const dist = Math.max(fitW, fitH) * 0.95;
-    this.controls.target.set(0, 0, -2);
-    this.camera.position.set(0, dist * 0.82, dist * 0.57 - 2);
-    this.scene.fog.near = dist + 40; this.scene.fog.far = dist + 160;
+    const a = this.el.clientWidth / this.el.clientHeight, tan = Math.tan(THREE.MathUtils.degToRad(19));
+    const dist = Math.max(146 / (2 * tan * a), 70 / (2 * tan)) * 0.93;
+    this.controls.target.set(0, 0, -3);
+    this.camera.position.set(0, dist * 0.82, dist * 0.57 - 3);
+    this.scene.fog.near = dist + 60; this.scene.fog.far = dist + 260;
   }
 
   resize() {
@@ -218,17 +390,19 @@ export class WorldBoard {
   }
 
   frame() {
-    const time = this.clock.getElapsedTime(), now = performance.now();
+    const time = this.clock.getElapsedTime(), dt = Math.min(0.05, time - this.last), now = performance.now();
+    this.last = time;
     if (this.focusTo) {
       const d = this.focusTo.clone().sub(this.controls.target).multiplyScalar(0.06);
       this.controls.target.add(d); this.camera.position.add(d);
       if (d.length() < 0.01) this.focusTo = null;
     }
-    // keep the map on screen
-    const t = this.controls.target, cx = THREE.MathUtils.clamp(t.x, -60, 60) - t.x, cz = THREE.MathUtils.clamp(t.z, -30, 24) - t.z;
+    const t = this.controls.target, cx = THREE.MathUtils.clamp(t.x, -62, 62) - t.x, cz = THREE.MathUtils.clamp(t.z, -32, 26) - t.z;
     if (cx || cz) { t.x += cx; t.z += cz; this.camera.position.x += cx; this.camera.position.z += cz; }
     this.controls.update();
 
+    // gentle waves
+    this.oceanU.uTime.value = time;
     const p = this.waterPos.array, b = this.waterBase;
     for (let i = 0; i < p.length; i += 3) {
       const x = b[i], z = b[i + 2];
@@ -236,10 +410,24 @@ export class WorldBoard {
     }
     this.waterPos.needsUpdate = true;
 
+    // capture ink spreading
+    this.inks.forEach((k, i) => {
+      const s = Math.min(1, (now - k.t0) / 1300), e = s * s * (3 - 2 * s);
+      this.countries[i].top.userData.ink.uInkR.value = e * k.far;
+      if (!k.burst && s > 0.55) {
+        k.burst = true;
+        const T = this.map.territories[i];
+        this.burst(T.label[0], this.countries[i].h + 0.3, T.label[1], this.countries[i].color, Math.round(40 + 30 * Math.min(1, T.size / 4)));
+      }
+      if (s >= 1) { this.countries[i].top.userData.ink.uInkR.value = 1e4; this.inks.delete(i); }
+    });
+
+    // country colors, heights, labels
     const { selected, targets, sources } = this.hl;
     const pulse = 0.5 + 0.5 * Math.sin(time * 5);
     const camDist = this.camera.position.distanceTo(this.controls.target);
-    const c = new THREE.Color();
+    const c = new THREE.Color(), m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), v = new THREE.Vector3(), sc = new THREE.Vector3();
+    let chipI = 0;
     this.countries.forEach((C, i) => {
       c.copy(C.color);
       if (i === selected) c.lerp(WHITE, 0.4);
@@ -251,12 +439,54 @@ export class WorldBoard {
       C.top.color.copy(c);
       C.h += (C.goal + (i === selected ? 0.15 : 0) - C.h) * 0.12;
       C.mesh.scale.y = C.h;
-      // badges: show when zoomed in enough for this country, or when it matters right now
-      const L = this.labels[i], T = this.map.territories[i];
-      L.sp.position.y = C.h + 0.05;
-      L.sp.visible = !!this.S && (T.size / camDist > 0.03 || i === selected || targets.has(i) || i === this.hover);
+
+      // chip stack
+      const K = this.stacks[i], T = this.map.territories[i];
+      K.drop = Math.max(0, K.drop - dt * 3);
+      const ch = K.r * 0.34;
+      const base = new THREE.Color(K.color || "#888");
+      for (let j = 0; j < K.n && this.S; j++) {
+        const lift = j === K.n - 1 ? K.drop * K.drop * 1.5 : 0;
+        v.set(T.label[0], C.h + ch * (j + 0.5) * 1.06 + lift, T.label[1]);
+        sc.set(K.r, ch, K.r);
+        m4.compose(v, q, sc); this.chips.setMatrixAt(chipI, m4);
+        c.copy(base).multiplyScalar(j % 2 ? 0.78 : 1.0);
+        this.chips.setColorAt(chipI, c);
+        chipI++;
+      }
+      const L = this.labels[i];
+      L.sp.position.y = C.h + ch * K.n * 1.06 + 0.35;
+      L.sp.visible = !!this.S && (T.size / camDist > 0.045 || i === selected || targets.has(i) || i === this.hover);
     });
+    this.chips.count = chipI;
+    this.chips.instanceMatrix.needsUpdate = true;
+    if (this.chips.instanceColor) this.chips.instanceColor.needsUpdate = true;
     if (selected != null) this.selLine.scale.y = this.countries[selected].h;
+
+    // city lights: brighter where more armies are stationed
+    const lp = this.lights.geometry.attributes.position.array, lc = this.lights.geometry.attributes.color.array;
+    this.lightPts.forEach((L, k) => {
+      const n = this.S ? this.S.armies[L.t] : 4;
+      const glow = (L.cap ? 0.55 : 0.32) + (L.cap ? 0.45 : 0.25) * Math.min(1, n / 12);
+      const tw = 0.9 + 0.1 * Math.sin(time * 2.3 + k * 1.7);
+      lp[k * 3] = L.x; lp[k * 3 + 1] = this.countries[L.t].h + 0.04; lp[k * 3 + 2] = L.z;
+      lc[k * 3] = glow * tw; lc[k * 3 + 1] = glow * tw * 0.8; lc[k * 3 + 2] = glow * tw * 0.5;
+    });
+    this.lights.geometry.attributes.position.needsUpdate = true;
+    this.lights.geometry.attributes.color.needsUpdate = true;
+
+    // sparks
+    const S = this.spark, sc2 = this.sparkPts.geometry.attributes.color.array;
+    for (let i = 0; i < S.N; i++) {
+      if (S.life[i] <= 0) { sc2[i * 3] = sc2[i * 3 + 1] = sc2[i * 3 + 2] = 0; continue; }
+      S.life[i] -= dt;
+      S.vel[i * 3 + 1] -= 9 * dt;
+      for (let a = 0; a < 3; a++) S.pos[i * 3 + a] += S.vel[i * 3 + a] * dt;
+      const k = Math.max(0, Math.min(1, S.life[i] / 0.6));
+      for (let a = 0; a < 3; a++) sc2[i * 3 + a] = S.col[i * 3 + a] * k;
+    }
+    this.sparkPts.geometry.attributes.position.needsUpdate = true;
+    this.sparkPts.geometry.attributes.color.needsUpdate = true;
 
     this.renderer.render(this.scene, this.camera);
   }
