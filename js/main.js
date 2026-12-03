@@ -161,7 +161,7 @@ function drawPanelBody() {
     el.innerHTML = `<h3>Place new armies</h3>
       <div class="big">${S.reinforcements}</div>
       <p class="hint">${info.base} for your land${info.bonus ? ` + ${info.bonus} region bonus (${info.regions.join(", ")})` : ""}${info.blocked.length ? ` · no bonus from ${info.blocked.join(", ")} (drought)` : ""}${info.halved ? " · halved this round" : ""}${info.penalty ? ` · −${info.penalty} from an event` : ""}</p>
-      <p>Click your glowing countries to add armies. Countries grow taller as they get more armies.</p>
+      <p>Click your glowing countries to add armies. Hover over any country to pop it up and see it clearly.</p>
       <p class="hint" style="margin-top:12px">Armies per click:</p>
       <div class="seg">${[1, 3, "all"].map(a => `<button data-amt="${a}" class="${amount === a ? "on" : ""}">${a === "all" ? "All" : "+" + a}</button>`).join("")}</div>`;
   } else if (S.phase === "attack") {
