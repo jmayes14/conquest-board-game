@@ -3,10 +3,12 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "build-world": "node tools/build-world.js"
+    "build-world": "node tools/build-world.js",
+    "build-relief": "node tools/build-relief.js"
   },
   "devDependencies": {
     "d3-geo": "^3.1.2",
+    "jpeg-js": "^0.4.4",
     "topojson-client": "^3.1.0",
     "topojson-simplify": "^3.0.3",
     "world-atlas": "^2.0.2",

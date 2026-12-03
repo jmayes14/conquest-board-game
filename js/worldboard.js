@@ -2,7 +2,6 @@
 // countries, stacks of army tokens, city lights and a capture effect.
 import * as THREE from "three";
 import { MapControls } from "three/addons/controls/MapControls.js";
-import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
 import { active } from "./events.js";
 
 const WHITE = new THREE.Color(1, 1, 1);
@@ -19,6 +18,39 @@ function addWorldXZ(shader) {
   shader.vertexShader = VXZ_DECL + shader.vertexShader.replace("#include <begin_vertex>",
     "#include <begin_vertex>\nvXZ = (modelMatrix * vec4(transformed, 1.0)).xz;");
   shader.fragmentShader = VXZ_DECL + shader.fragmentShader;
+}
+
+function skyScene() {
+  const sky = new THREE.Scene();
+  const m = new THREE.ShaderMaterial({ side: THREE.BackSide, depthWrite: false, uniforms: {},
+    vertexShader: "varying vec3 vDir; void main(){ vDir = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }",
+    fragmentShader: `varying vec3 vDir;
+      void main(){
+        float h = vDir.y;
+        vec3 zenith = vec3(0.18, 0.38, 0.72), horizon = vec3(0.85, 0.9, 0.95), ground = vec3(0.08, 0.09, 0.1);
+        vec3 c = h > 0.0 ? mix(horizon, zenith, pow(h, 0.6)) : mix(horizon, ground, pow(-h, 0.4));
+        vec3 sunDir = normalize(vec3(-0.6, 0.55, -0.45));
+        c += vec3(1.0, 0.9, 0.7) * pow(max(dot(vDir, sunDir), 0.0), 300.0) * 6.0;
+        gl_FragColor = vec4(c, 1.0);
+      }` });
+  sky.add(new THREE.Mesh(new THREE.SphereGeometry(50, 48, 24), m));
+  return sky;
+}
+const loader = new THREE.TextureLoader();
+function dataTexture(url, { color = false, repeat = null } = {}) {
+  const t = loader.load(url);
+  if (color) t.colorSpace = THREE.SRGBColorSpace;
+  if (repeat) { t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(...repeat); }
+  else t.flipY = false; // board textures: first row = north edge of the board
+  t.anisotropy = 8;
+  return t;
+}
+// texture coordinates on the board from world position (so terrain lines up with the map)
+function boardUV(g) {
+  const p = g.attributes.position, uv = new Float32Array(p.count * 2);
+  for (let i = 0; i < p.count; i++) { uv[i * 2] = (p.getX(i) - OX0) / OW; uv[i * 2 + 1] = (p.getZ(i) - OZ0) / OD; }
+  g.setAttribute("uv", new THREE.BufferAttribute(uv, 2));
+  return g;
 }
 
 function glowTexture() {
@@ -47,23 +79,26 @@ export class WorldBoard {
     const scene = this.scene = new THREE.Scene();
     scene.background = new THREE.Color(0x07090c);
     scene.fog = new THREE.Fog(0x07090c, 150, 300);
-    // soft studio reflections on water, tokens and the frame
+    // a bright sky for the water (and the shiny pieces) to reflect
     const pmrem = new THREE.PMREMGenerator(r);
-    scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+    scene.environment = pmrem.fromScene(skyScene(), 0.02).texture;
 
     this.camera = new THREE.PerspectiveCamera(38, 1, 0.1, 800);
     const ctl = this.controls = new MapControls(this.camera, r.domElement);
     ctl.enableDamping = true; ctl.dampingFactor = 0.09;
     ctl.minDistance = 8; ctl.maxDistance = 260; ctl.maxPolarAngle = 1.15; ctl.zoomToCursor = true;
 
-    scene.add(new THREE.HemisphereLight(0xd6ebff, 0x1a2633, 0.55));
-    const sun = new THREE.DirectionalLight(0xffeccc, 2.0);
-    sun.position.set(30, 70, 35); sun.castShadow = true;
+    scene.add(new THREE.HemisphereLight(0xcfe3ff, 0x20262e, 0.45));
+    // a lower, warm sun: longer shadows make the countries stand up off the sea
+    const sun = new THREE.DirectionalLight(0xffe6c4, 2.6);
+    sun.position.set(-40, 42, -30); sun.castShadow = true;
     sun.shadow.mapSize.set(4096, 4096);
-    Object.assign(sun.shadow.camera, { left: -75, right: 75, top: 45, bottom: -45, near: 10, far: 220 });
+    Object.assign(sun.shadow.camera, { left: -80, right: 80, top: 50, bottom: -50, near: 10, far: 240 });
     sun.shadow.bias = -0.0004;
     scene.add(sun);
 
+    this.reliefN = dataTexture("data/relief-normal.jpg");
+    this.reliefD = dataTexture("data/relief-detail.jpg");
     this.buildTable(); this.buildOcean(); this.buildOtherLands(); this.buildCountries();
     this.buildSeaLinks(); this.buildRings(); this.buildTokens(); this.buildCityLights(); this.buildLabels(); this.buildSparks();
 
@@ -142,41 +177,51 @@ export class WorldBoard {
       }
       return a;
     };
-    const wide = blur(base, 5), near = blur(base, 1);
+    const wide = blur(base, 5), near = blur(base, 1), shelf = blur(base, 16);
     const out = new Uint8Array(W * H * 4);
-    for (let i = 0; i < W * H; i++) { out[i * 4] = Math.min(255, wide[i] * 255 * 1.6); out[i * 4 + 1] = near[i] * 255; out[i * 4 + 3] = 255; }
+    for (let i = 0; i < W * H; i++) { out[i * 4] = Math.min(255, wide[i] * 255 * 1.6); out[i * 4 + 1] = near[i] * 255; out[i * 4 + 2] = Math.min(255, shelf[i] * 255 * 2.2); out[i * 4 + 3] = 255; }
     const tex = new THREE.DataTexture(out, W, H); tex.magFilter = tex.minFilter = THREE.LinearFilter; tex.needsUpdate = true;
     return tex;
   }
 
   buildOcean() {
-    const g = new THREE.PlaneGeometry(OW, OD, 132, 64); g.rotateX(-Math.PI / 2); g.translate(0, 0, (OZ0 + OZ1) / 2);
-    this.waterPos = g.attributes.position; this.waterBase = Float32Array.from(this.waterPos.array);
-    const m = new THREE.MeshStandardMaterial({ color: 0x0b3d63, roughness: 0.22, metalness: 0.1, flatShading: true, envMapIntensity: 0.6 });
+    const g = new THREE.PlaneGeometry(OW, OD, 1, 1); g.rotateX(-Math.PI / 2); g.translate(0, 0, (OZ0 + OZ1) / 2);
+    const normals = dataTexture("data/waternormals.jpg", { repeat: [26, 13] });
+    const m = new THREE.MeshPhysicalMaterial({ color: 0x041c33, roughness: 0.07, metalness: 0.0, normalMap: normals, normalScale: new THREE.Vector2(0.28, 0.28),
+      envMapIntensity: 1.0, clearcoat: 0.3, clearcoatRoughness: 0.15 });
     this.oceanU = { uCoast: { value: this.coastTexture() }, uTime: { value: 0 } };
     m.onBeforeCompile = shader => {
       Object.assign(shader.uniforms, this.oceanU);
       addWorldXZ(shader);
-      shader.fragmentShader = "uniform sampler2D uCoast; uniform float uTime;\n" + shader.fragmentShader.replace("#include <color_fragment>", `#include <color_fragment>
-        vec2 cuv = vec2((vXZ.x - (${OX0.toFixed(1)})) / ${OW.toFixed(1)}, (vXZ.y - (${OZ0.toFixed(1)})) / ${OD.toFixed(1)});
-        vec4 co = texture2D(uCoast, cuv);
-        float wide = co.r, nearC = co.g;
-        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.03, 0.26, 0.33), smoothstep(0.0, 0.8, wide) * 0.8);
-        float bands = smoothstep(0.08, 0.4, wide) * (1.0 - smoothstep(0.55, 0.85, wide)) * pow(0.5 + 0.5 * sin(wide * 34.0 - uTime * 1.4), 8.0);
-        float edge = smoothstep(0.2, 0.5, nearC);
-        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.85, 0.95, 1.0), clamp(bands * 0.16 + edge * 0.38, 0.0, 1.0));`);
+      shader.fragmentShader = "uniform sampler2D uCoast; uniform float uTime;\n" + shader.fragmentShader
+        .replace("#include <color_fragment>", `#include <color_fragment>
+          vec2 cuv = vec2((vXZ.x - (${OX0.toFixed(1)})) / ${OW.toFixed(1)}, (vXZ.y - (${OZ0.toFixed(1)})) / ${OD.toFixed(1)});
+          vec4 co = texture2D(uCoast, cuv);
+          float wide = co.r, nearC = co.g, shelf = co.b;
+          // open ocean deep navy -> continental shelf blue -> turquoise shallows
+          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.02, 0.10, 0.19), smoothstep(0.0, 0.7, shelf) * 0.8);
+          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.03, 0.24, 0.28), smoothstep(0.25, 0.95, wide) * 0.55);
+          float bands = smoothstep(0.1, 0.4, wide) * (1.0 - smoothstep(0.5, 0.8, wide)) * pow(0.5 + 0.5 * sin(wide * 30.0 - uTime * 1.2), 10.0);
+          float edge = smoothstep(0.25, 0.55, nearC);
+          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.88, 0.96, 1.0), clamp(bands * 0.04 + edge * 0.3, 0.0, 1.0));`)
+        // two layers of ripples drifting in different directions
+        .replace("vec3 mapN = texture2D( normalMap, vNormalMapUv ).xyz * 2.0 - 1.0;",
+          `vec3 mapN = normalize((texture2D(normalMap, vNormalMapUv + vec2(uTime * 0.006, uTime * 0.004)).xyz * 2.0 - 1.0)
+                     + (texture2D(normalMap, vNormalMapUv * 1.9 + vec2(-uTime * 0.004, uTime * 0.007)).xyz * 2.0 - 1.0));`);
     };
-    const water = new THREE.Mesh(g, m); water.receiveShadow = true;
+    const water = new THREE.Mesh(g, m); water.receiveShadow = true; water.position.y = 0.02;
     this.scene.add(water);
-    // faint latitude / longitude grid, like an old map
     const pos = [];
-    for (let x = -60; x <= 60; x += 7.5) pos.push(x, 0.08, OZ0 + 1, x, 0.08, OZ1 - 1);
-    for (let z = -30; z <= 24; z += 6) pos.push(OX0 + 1, 0.08, z, OX1 - 1, 0.08, z);
+    for (let x = -60; x <= 60; x += 7.5) pos.push(x, 0.06, OZ0 + 1, x, 0.06, OZ1 - 1);
+    for (let z = -30; z <= 24; z += 6) pos.push(OX0 + 1, 0.06, z, OX1 - 1, 0.06, z);
     const gg = new THREE.BufferGeometry(); gg.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
-    this.scene.add(new THREE.LineSegments(gg, new THREE.LineBasicMaterial({ color: 0x8cc8ee, transparent: true, opacity: 0.08 })));
+    this.scene.add(new THREE.LineSegments(gg, new THREE.LineBasicMaterial({ color: 0x8cc8ee, transparent: true, opacity: 0.06 })));
   }
 
   shapesOf(polys) {
+    // drop repeated points (they break the rounded edges)
+    const clean = ring => { const out = ring.filter((p, i) => { const q = ring[(i + ring.length - 1) % ring.length]; return Math.abs(p[0] - q[0]) + Math.abs(p[1] - q[1]) > 1e-4; }); return out.length >= 3 ? out : ring; };
+    polys = polys.map(p => p.map(clean));
     return polys.map(([outer, ...holes]) => {
       const s = new THREE.Shape(outer.map(([x, y]) => new THREE.Vector2(x, -y)));
       holes.forEach(h => s.holes.push(new THREE.Path(h.map(([x, y]) => new THREE.Vector2(x, -y)))));
@@ -193,38 +238,52 @@ export class WorldBoard {
     return g;
   }
 
+  extrude(polys) {
+    // rounded edges catch the light; if a tricky shape breaks the rounding, use plain edges
+    let g = new THREE.ExtrudeGeometry(this.shapesOf(polys), { depth: 1, bevelEnabled: true, bevelThickness: 0.1, bevelSize: 0.035, bevelSegments: 2, curveSegments: 1 });
+    if (g.attributes.position.array.some(Number.isNaN)) {
+      g.dispose();
+      g = new THREE.ExtrudeGeometry(this.shapesOf(polys), { depth: 1.1, bevelEnabled: false });
+      g.rotateX(-Math.PI / 2); g.translate(0, -0.1, 0);
+    } else { g.rotateX(-Math.PI / 2); g.translate(0, -0.1, 0); }
+    return boardUV(g);
+  }
+
   buildOtherLands() { // Greenland, Western Sahara, territories: shown but not part of the game
-    const mat = new THREE.MeshStandardMaterial({ color: 0x4a535c, roughness: 0.9, envMapIntensity: 0.3 });
+    const mat = new THREE.MeshStandardMaterial({ color: 0x6b7178, roughness: 0.9, normalMap: this.reliefN, normalScale: new THREE.Vector2(1.2, -1.2), envMapIntensity: 0.3 });
     this.map.other.forEach(o => {
       if (!o.polys.length) return;
-      const g = new THREE.ExtrudeGeometry(this.shapesOf(o.polys), { depth: 1, bevelEnabled: false }); g.rotateX(-Math.PI / 2);
-      const m = new THREE.Mesh(g, mat); m.scale.y = 0.16; m.receiveShadow = true;
+      const m = new THREE.Mesh(this.extrude(o.polys), mat); m.scale.y = 0.2; m.receiveShadow = m.castShadow = true;
       this.scene.add(m);
     });
   }
 
-  /* ---------- countries, with an "ink spreading" capture effect ---------- */
+  /* ---------- countries: real terrain + owner color, and the "ink" capture effect ---------- */
   buildCountries() {
-    const lineMat = new THREE.LineBasicMaterial({ color: 0x08111c, transparent: true, opacity: 0.55 });
-    const inkShader = function (shader) {
-      Object.assign(shader.uniforms, this.userData.ink);
+    const lineMat = new THREE.LineBasicMaterial({ color: 0x0a0f16, transparent: true, opacity: 0.6 });
+    const detail = { uDetail: { value: this.reliefD } };
+    const countryShader = function (shader) {
+      Object.assign(shader.uniforms, this.userData.ink, detail);
       addWorldXZ(shader);
-      shader.fragmentShader = "uniform vec3 uInkFrom; uniform vec2 uInkOrigin; uniform float uInkR;\n" + shader.fragmentShader
+      shader.fragmentShader = "uniform vec3 uInkFrom; uniform vec2 uInkOrigin; uniform float uInkR; uniform sampler2D uDetail;\n" + shader.fragmentShader
         .replace("#include <color_fragment>", `#include <color_fragment>
+          // land detail from satellite images: deserts a bit lighter, forests a bit darker
+          vec2 duv = vec2((vXZ.x - (${OX0.toFixed(1)})) / ${OW.toFixed(1)}, (vXZ.y - (${OZ0.toFixed(1)})) / ${OD.toFixed(1)});
+          float det = texture2D(uDetail, duv).r;
+          diffuseColor.rgb *= 0.86 + (det - 0.5) * 0.6;
           float dInk = distance(vXZ, uInkOrigin);
           float inkIn = 1.0 - smoothstep(uInkR - 0.35, uInkR, dInk);
           float inkRim = smoothstep(uInkR - 0.9, uInkR - 0.15, dInk) * inkIn;
-          diffuseColor.rgb = mix(uInkFrom, diffuseColor.rgb, inkIn);`)
+          diffuseColor.rgb = mix(uInkFrom * (0.86 + (det - 0.5) * 0.6), diffuseColor.rgb, inkIn);`)
         .replace("#include <emissivemap_fragment>", `#include <emissivemap_fragment>
           totalEmissiveRadiance += diffuseColor.rgb * inkRim * 1.4;`);
     };
     this.countries = this.map.territories.map(T => {
-      const g = new THREE.ExtrudeGeometry(this.shapesOf(T.polys), { depth: 1, bevelEnabled: false });
-      g.rotateX(-Math.PI / 2);
-      const top = new THREE.MeshStandardMaterial({ color: 0x888888, roughness: 0.6, envMapIntensity: 0.35 });
+      const g = this.extrude(T.polys);
+      const top = new THREE.MeshStandardMaterial({ color: 0x888888, roughness: 0.78, normalMap: this.reliefN, normalScale: new THREE.Vector2(1.6, -1.6), envMapIntensity: 0.25 });
       top.userData.ink = { uInkFrom: { value: new THREE.Color() }, uInkOrigin: { value: new THREE.Vector2() }, uInkR: { value: 1e4 } };
-      top.onBeforeCompile = inkShader;
-      const side = new THREE.MeshStandardMaterial({ color: 0x555555, roughness: 0.8, envMapIntensity: 0.25 });
+      top.onBeforeCompile = countryShader;
+      const side = new THREE.MeshStandardMaterial({ color: 0x555555, roughness: 0.85, envMapIntensity: 0.2 });
       const mesh = new THREE.Mesh(g, [top, side]);
       mesh.castShadow = mesh.receiveShadow = true; mesh.userData.t = T.id;
       mesh.scale.y = BASE_H;
@@ -370,7 +429,7 @@ export class WorldBoard {
       const C = this.countries[T.id], L = this.labels[T.id], K = this.stacks[T.id];
       const col = S ? S.players[S.owner[T.id]].color : this.map.regionColor(T.region);
       C.color.set(col);
-      C.side.color.set(col).multiplyScalar(0.5);
+      C.side.color.set(col).multiplyScalar(0.38);
       C.goal = S ? heightFor(S.armies[T.id]) : BASE_H;
       const n = S ? S.armies[T.id] : 0;
       const chips = chipsFor(n);
@@ -440,14 +499,7 @@ export class WorldBoard {
     if (cx || cz) { t.x += cx; t.z += cz; this.camera.position.x += cx; this.camera.position.z += cz; }
     this.controls.update();
 
-    // gentle waves
     this.oceanU.uTime.value = time;
-    const p = this.waterPos.array, b = this.waterBase;
-    for (let i = 0; i < p.length; i += 3) {
-      const x = b[i], z = b[i + 2];
-      p[i + 1] = 0.05 * Math.sin(x * 0.3 + time * 1.0) + 0.04 * Math.sin(z * 0.37 - time * 0.8) + 0.025 * Math.sin((x + z) * 0.7 + time * 1.6);
-    }
-    this.waterPos.needsUpdate = true;
 
     // capture ink spreading
     this.inks.forEach((k, i) => {
