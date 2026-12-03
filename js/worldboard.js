@@ -1,5 +1,5 @@
 // The 3D world board: a game board on a table, with a living ocean, raised
-// countries, stacks of army tokens, city lights and a capture effect.
+// countries, atlas-style labels, capital lights and a capture effect.
 import * as THREE from "three";
 import { MapControls } from "three/addons/controls/MapControls.js";
 import { active } from "./events.js";
@@ -9,8 +9,6 @@ const BASE_H = 0.3;
 const heightFor = n => BASE_H + 0.09 * Math.sqrt(n || 0);
 // the playing area (ocean) on the board
 const OX0 = -66, OX1 = 66, OZ0 = -35, OZ1 = 29, OW = OX1 - OX0, OD = OZ1 - OZ0;
-const MAX_CHIPS = 16;
-const chipsFor = n => n <= 10 ? n : Math.min(MAX_CHIPS, 10 + Math.ceil(Math.log2(n / 10) * 3));
 
 // shared shader code: gives fragment shaders the world x/z position
 const VXZ_DECL = "varying vec2 vXZ;\n";
@@ -100,7 +98,7 @@ export class WorldBoard {
     this.reliefN = dataTexture("data/relief-normal.jpg");
     this.reliefD = dataTexture("data/relief-detail.jpg");
     this.buildTable(); this.buildOcean(); this.buildOtherLands(); this.buildCountries();
-    this.buildSeaLinks(); this.buildRings(); this.buildTokens(); this.buildCityLights(); this.buildLabels(); this.buildSparks();
+    this.buildSeaLinks(); this.buildRings(); this.buildCityLights(); this.buildLabels(); this.buildSparks();
 
     this.ray = new THREE.Raycaster(); this.ptr = new THREE.Vector2();
     const dom = r.domElement;
@@ -322,24 +320,10 @@ export class WorldBoard {
     });
   }
 
-  /* ---------- army tokens: a stack of game chips on every country ---------- */
-  buildTokens() {
-    const n = this.map.territories.length * MAX_CHIPS;
-    const geo = new THREE.CylinderGeometry(1, 1, 1, 28);
-    const mat = new THREE.MeshStandardMaterial({ roughness: 0.32, metalness: 0.25, envMapIntensity: 1.0 });
-    this.chips = new THREE.InstancedMesh(geo, mat, n);
-    this.chips.castShadow = true; this.chips.count = n; this.chips.frustumCulled = false;
-    this.chips.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-    for (let i = 0; i < n; i++) this.chips.setColorAt(i, WHITE);
-    this.stacks = this.map.territories.map(T => ({ n: 0, show: 0, r: THREE.MathUtils.clamp(T.size * 0.07, 0.13, 0.32), drop: 0 }));
-    this.scene.add(this.chips);
-  }
-
   /* ---------- city lights ---------- */
   buildCityLights() {
     const pts = [];
     this.map.territories.forEach(T => pts.push({ t: T.id, x: (T.capitalXY || T.label)[0], z: (T.capitalXY || T.label)[1], cap: true }));
-    (this.map.cities || []).forEach(([t, x, z]) => pts.push({ t, x, z, cap: false }));
     this.lightPts = pts;
     const g = new THREE.BufferGeometry();
     g.setAttribute("position", new THREE.Float32BufferAttribute(new Float32Array(pts.length * 3), 3));
@@ -375,65 +359,85 @@ export class WorldBoard {
 
   // Badges sit over each country. In crowded places (Europe, the Middle East, the Caribbean...)
   // they're pushed apart so none overlap, and a thin line points back to the country.
-  // Spread out the badges in `set` so none overlap at the current zoom. Badges keep the same
-  // size on screen, so how much map they cover depends on how far away the camera is.
-  layoutBadges(set, camDist) {
-    const T = this.map.territories, ids = [...set];
-    const DX = 0.054 * camDist * 1.12, DZ = 0.022 * camDist * 1.35; // badge footprint on the map (+ a little gap)
-    const P = ids.map(i => [...T[i].label]);
-    for (let it = 0; it < 350; it++) {
-      let moved = false;
-      for (let a = 0; a < P.length; a++) for (let b = a + 1; b < P.length; b++) {
-        const dx = P[b][0] - P[a][0], dz = P[b][1] - P[a][1];
-        const ox = DX - Math.abs(dx), oz = DZ - Math.abs(dz);
-        if (ox <= 0 || oz <= 0) continue;
-        moved = true;
-        // push apart along whichever direction needs the smaller move
-        if (ox / DX < oz / DZ) { const p = ox / 2 * Math.sign(dx || (a % 2 ? 1 : -1)); P[a][0] -= p * 0.6; P[b][0] += p * 0.6; }
-        else { const p = oz / 2 * Math.sign(dz || (b % 2 ? 1 : -1)); P[a][1] -= p * 0.6; P[b][1] += p * 0.6; }
-      }
-      const pull = moved ? 0.02 : 0.06; // gently pull each badge back toward its own country
-      P.forEach((q, k) => { q[0] += (T[ids[k]].label[0] - q[0]) * pull; q[1] += (T[ids[k]].label[1] - q[1]) * pull; });
-    }
-    this.badgeGoal = T.map(t => [...t.label]);
-    ids.forEach((id, k) => this.badgeGoal[id] = P[k]);
-    this.layoutDist = camDist; this.layoutKey = this.focusSet;
+  /* ---------- atlas-style labels ----------
+     Names and army numbers are printed flat on the land, sized to the country, like a real map.
+     A country too small for its label gets it over the nearby sea with a thin line, but only
+     when it matters right now (yours while placing, attacker + targets while attacking, hover). */
+  shortName(n) {
+    const fix = { "United Arab Emirates": "UAE", "Central African Republic": "C. African Rep.", "Bosnia and Herzegovina": "Bosnia & Herz.",
+      "Saint Vincent and the Grenadines": "St Vincent", "Dominican Republic": "Dominican Rep.", "Equatorial Guinea": "Eq. Guinea",
+      "Republic of the Congo": "Congo", "São Tomé and Príncipe": "São Tomé", "Papua New Guinea": "Papua N. Guinea",
+      "Marshall Islands": "Marshall Is.", "Solomon Islands": "Solomon Is." };
+    return fix[n] || n.replace(/ and /g, " & ").replace(/^Saint /, "St ");
   }
 
   buildLabels() {
-    this.badgeGoal = this.map.territories.map(t => [...t.label]);
-    this.badgeXZ = this.map.territories.map(t => [...t.label]);
-    this.layoutDist = 0;
+    this.labelGoal = this.map.territories.map(t => [...t.label]);
+    this.labelXZ = this.map.territories.map(t => [...t.label]);
+    this.layoutSig = "";
+    const geo = new THREE.PlaneGeometry(1, 1); geo.rotateX(-Math.PI / 2);
     this.labels = this.map.territories.map((T, i) => {
-      const cv = document.createElement("canvas"); cv.width = 176; cv.height = 72;
-      const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace;
-      const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, depthTest: false, transparent: true, sizeAttenuation: false }));
-      sp.scale.set(0.054, 0.022, 1); sp.renderOrder = 10; sp.position.set(this.badgeXZ[i][0], 1, this.badgeXZ[i][1]); sp.visible = false;
-      sp.userData.t = i;
-      this.scene.add(sp);
-      return { sp, cv, tex, n: null, color: null, moved: false };
+      const cv = document.createElement("canvas"); cv.height = 128; cv.width = 256;
+      const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 8;
+      const m = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthTest: false, depthWrite: false }));
+      m.renderOrder = 10; m.visible = false; m.userData.t = i;
+      this.scene.add(m);
+      const L = { m, cv, tex, aspect: 2, key: "", vis: false, H: 1, inside: true, n: 0, color: "#888" };
+      this.drawLabel(L, T, 88, "#888", false); // measure how wide this country's label is
+      return L;
     });
-    // pointer lines from moved badges back to their country
     const g = new THREE.BufferGeometry();
     g.setAttribute("position", new THREE.Float32BufferAttribute(new Float32Array(this.labels.length * 6), 3));
-    this.leaders = new THREE.LineSegments(g, new THREE.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.55, depthTest: false }));
+    this.leaders = new THREE.LineSegments(g, new THREE.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.7, depthTest: false }));
     this.leaders.renderOrder = 9; this.leaders.frustumCulled = false;
     this.scene.add(this.leaders);
-    // white outline for the country under the mouse
     this.hoverLine = new THREE.LineSegments(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({ color: 0xffffff, depthTest: false }));
     this.hoverLine.renderOrder = 19; this.hoverLine.visible = false; this.scene.add(this.hoverLine);
   }
-  drawLabel(L, n, color, flag) {
-    const x = L.cv.getContext("2d");
-    x.clearRect(0, 0, 176, 72);
-    x.fillStyle = "rgba(8,14,24,0.92)"; x.strokeStyle = color; x.lineWidth = 7;
-    x.beginPath(); x.roundRect(5, 6, 166, 60, 30); x.fill(); x.stroke();
-    x.textBaseline = "middle";
-    x.font = "42px 'Apple Color Emoji','Segoe UI Emoji','Noto Color Emoji',sans-serif"; x.textAlign = "center";
-    x.fillText(flag, 54, 40);
-    x.fillStyle = "#fff"; x.font = "800 38px Inter, system-ui, sans-serif"; x.textAlign = "center";
-    x.fillText(n, 118, 39);
-    L.tex.needsUpdate = true;
+
+  // NAME on top, army number below, white with a dark edge so it reads on any color
+  drawLabel(L, T, n, color, callout) {
+    const name = this.shortName(T.name).toUpperCase(), x = L.cv.getContext("2d");
+    x.font = "700 30px Inter, system-ui, sans-serif";
+    const nameW = x.measureText(name).width + name.length * 2.2;
+    x.font = "800 54px Inter, system-ui, sans-serif";
+    const numW = x.measureText(String(n)).width + (callout ? 34 : 0);
+    const W = Math.ceil(Math.max(nameW, numW) + 28), H = 128;
+    if (L.cv.width !== W) L.cv.width = W;
+    x.clearRect(0, 0, W, H);
+    x.textAlign = "center"; x.textBaseline = "middle"; x.lineJoin = "round";
+    x.font = "700 30px Inter, system-ui, sans-serif";
+    if ("letterSpacing" in x) x.letterSpacing = "2px";
+    x.strokeStyle = "rgba(0,0,0,0.75)"; x.lineWidth = 7; x.strokeText(name, W / 2, 34);
+    x.fillStyle = "rgba(255,255,255,0.92)"; x.fillText(name, W / 2, 34);
+    if ("letterSpacing" in x) x.letterSpacing = "0px";
+    x.font = "800 54px Inter, system-ui, sans-serif";
+    const nx = W / 2 + (callout ? 14 : 0);
+    if (callout) { x.fillStyle = color; x.strokeStyle = "rgba(0,0,0,0.8)"; x.lineWidth = 4; x.beginPath(); x.arc(nx - numW / 2 + 8, 84, 11, 0, Math.PI * 2); x.fill(); x.stroke(); }
+    x.strokeStyle = "rgba(0,0,0,0.8)"; x.lineWidth = 9; x.strokeText(String(n), nx, 86);
+    x.fillStyle = "#fff"; x.fillText(String(n), nx, 86);
+    L.aspect = W / H; L.tex.needsUpdate = true;
+  }
+
+  // place sea callouts so nothing overlaps (labels inside countries stay put)
+  layoutLabels(vis) {
+    const T = this.map.territories;
+    const R = vis.map(i => { const L = this.labels[i]; return { i, fixed: L.inside, w: L.H * L.aspect * 1.08, h: L.H * 1.15, p: [...T[i].label] }; });
+    for (let it = 0; it < 300; it++) {
+      let any = false;
+      for (let a = 0; a < R.length; a++) for (let b = a + 1; b < R.length; b++) {
+        const A = R[a], B = R[b]; if (A.fixed && B.fixed) continue;
+        const dx = B.p[0] - A.p[0], dz = B.p[1] - A.p[1];
+        const ox = (A.w + B.w) / 2 - Math.abs(dx), oz = (A.h + B.h) / 2 - Math.abs(dz);
+        if (ox <= 0 || oz <= 0) continue;
+        any = true;
+        const sa = A.fixed ? 0 : B.fixed ? 1 : 0.5, sb = 1 - sa;
+        if (ox / (A.w + B.w) < oz / (A.h + B.h)) { const d = ox * Math.sign(dx || 1) * 0.6; A.p[0] -= d * sa; B.p[0] += d * sb; }
+        else { const d = oz * Math.sign(dz || 1) * 0.6; A.p[1] -= d * sa; B.p[1] += d * sb; }
+      }
+      R.forEach(r => { if (!r.fixed) { const k = any ? 0.015 : 0.05; r.p[0] += (T[r.i].label[0] - r.p[0]) * k; r.p[1] += (T[r.i].label[1] - r.p[1]) * k; } });
+    }
+    R.forEach(r => this.labelGoal[r.i] = r.p);
   }
 
   /* ---------- event effects ---------- */
@@ -475,16 +479,13 @@ export class WorldBoard {
       });
     }
     this.map.territories.forEach(T => {
-      const C = this.countries[T.id], L = this.labels[T.id], K = this.stacks[T.id];
+      const C = this.countries[T.id], L = this.labels[T.id];
       const col = S ? S.players[S.owner[T.id]].color : this.map.regionColor(T.region);
       C.color.set(col);
       C.side.color.set(col).multiplyScalar(0.38);
       C.goal = S ? heightFor(S.armies[T.id]) : BASE_H;
       const n = S ? S.armies[T.id] : 0;
-      const chips = chipsFor(n);
-      if (chips > K.n) K.drop = 1;
-      K.n = chips; K.color = col;
-      if (S && (L.n !== n || L.color !== col)) { this.drawLabel(L, n, col, T.flag); L.n = n; L.color = col; }
+      L.n = n; L.color = col;
     });
   }
 
@@ -534,8 +535,8 @@ export class WorldBoard {
     const rect = this.renderer.domElement.getBoundingClientRect();
     this.ptr.set(((e.clientX - rect.left) / rect.width) * 2 - 1, -((e.clientY - rect.top) / rect.height) * 2 + 1);
     this.ray.setFromCamera(this.ptr, this.camera);
-    const badge = this.ray.intersectObjects(this.labels.filter(L => L.sp.visible).map(L => L.sp), false)[0];
-    if (badge) return badge.object.userData.t; // badges are easier to hit than tiny countries
+    const lab = this.ray.intersectObjects(this.labels.filter(L => L.m.visible && !L.inside).map(L => L.m), false)[0];
+    if (lab) return lab.object.userData.t; // a tiny country's label over the sea is easier to hit than the country
     const hit = this.ray.intersectObjects(this.countries.map(c => c.mesh), false)[0];
     return hit ? hit.object.userData.t : null;
   }
@@ -583,22 +584,11 @@ export class WorldBoard {
       if (s >= 1) { this.countries[i].top.userData.ink.uInkR.value = 1e4; this.inks.delete(i); }
     });
 
-    // badges: re-spread them when the camera settles at a new zoom or continent
-    {
-      const cd = this.camera.position.distanceTo(this.controls.target);
-      if (!this.fly && this.S && (this.layoutKey !== this.focusSet || Math.abs(cd - this.layoutDist) / (this.layoutDist || 1) > 0.12)) {
-        const set = this.focusSet ? [...this.focusSet] : this.map.territories.filter(T => T.size / cd > 0.045).map(T => T.id);
-        this.layoutBadges(set, cd);
-      }
-      this.badgeXZ.forEach((b, i) => { const g = this.badgeGoal[i]; b[0] += (g[0] - b[0]) * 0.15; b[1] += (g[1] - b[1]) * 0.15; });
-    }
-
     // country colors, heights, labels
     const { selected, targets, sources } = this.hl;
     const pulse = 0.5 + 0.5 * Math.sin(time * 5);
     const camDist = this.camera.position.distanceTo(this.controls.target);
-    const c = new THREE.Color(), m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), v = new THREE.Vector3(), sc = new THREE.Vector3();
-    let chipI = 0;
+    const c = new THREE.Color();
     this.countries.forEach((C, i) => {
       c.copy(C.color);
       if (i === selected) c.lerp(WHITE, 0.4);
@@ -616,34 +606,36 @@ export class WorldBoard {
       C.mesh.scale.y = C.h;
       if (C.shake) { const k = 1 - (now - C.shake) / 1200; if (k <= 0) { C.shake = 0; C.mesh.position.x = 0; } else C.mesh.position.x = Math.sin(now * 0.07) * 0.18 * k; }
 
-      // chip stack
-      const K = this.stacks[i], T = this.map.territories[i];
-      K.drop = Math.max(0, K.drop - dt * 3);
-      const ch = K.r * 0.34;
-      const base = new THREE.Color(K.color || "#888");
-      for (let j = 0; j < K.n && this.S; j++) {
-        const lift = j === K.n - 1 ? K.drop * K.drop * 1.5 : 0;
-        v.set(T.label[0], C.h + ch * (j + 0.5) * 1.06 + lift, T.label[1]);
-        sc.set(K.r, ch, K.r);
-        m4.compose(v, q, sc); this.chips.setMatrixAt(chipI, m4);
-        c.copy(base).multiplyScalar(j % 2 ? 0.78 : 1.0);
-        this.chips.setColorAt(chipI, c);
-        chipI++;
+      // label: how big, and whether it shows
+      const T = this.map.territories[i], L = this.labels[i];
+      const minH = 0.024 * camDist;                                        // smallest readable label at this zoom
+      const fitH = Math.min(2.4, T.size * 0.8 / L.aspect, T.size * 0.45);  // biggest label that fits inside the country
+      const inView = !this.focusSet || this.focusSet.has(i);
+      const key3 = i === this.hover || i === selected || targets.has(i);
+      const matters = key3 || sources.has(i);
+      L.inside = fitH >= minH;
+      L.H = L.inside ? Math.min(fitH, minH * 1.6) : minH;
+      L.vis = !!this.S && ((inView && L.inside) || (matters && (inView || key3)));
+      if (L.vis) {
+        const key = `${L.n}|${L.color}|${L.inside ? 0 : 1}`;
+        if (L.key !== key) { this.drawLabel(L, T, L.n, L.color, !L.inside); L.key = key; }
       }
-      const L = this.labels[i];
-      L.sp.position.x = this.badgeXZ[i][0]; L.sp.position.z = this.badgeXZ[i][1];
-      L.moved = Math.hypot(this.badgeXZ[i][0] - T.label[0], this.badgeXZ[i][1] - T.label[1]) > 0.012 * camDist;
-      L.sp.position.y = L.moved ? C.h + 0.6 : C.h + ch * K.n * 1.06 + 0.35;
-      // every country on the continent you're viewing shows its badge; elsewhere only big ones
-      const inView = this.focusSet && this.focusSet.has(i);
-      L.sp.visible = !!this.S && (inView || T.size / camDist > 0.045 || i === selected || targets.has(i) || i === this.hover);
-      const lp = this.leaders.geometry.attributes.position.array, o = i * 6;
-      if (L.sp.visible && L.moved) { lp[o] = T.label[0]; lp[o + 1] = C.h + 0.02; lp[o + 2] = T.label[1]; lp[o + 3] = L.sp.position.x; lp[o + 4] = L.sp.position.y; lp[o + 5] = L.sp.position.z; }
-      else for (let k = 0; k < 6; k++) lp[o + k] = 0;
     });
-    this.chips.count = chipI;
-    this.chips.instanceMatrix.needsUpdate = true;
-    if (this.chips.instanceColor) this.chips.instanceColor.needsUpdate = true;
+    // re-place sea callouts when what's shown (or the zoom) changes
+    const vis = this.labels.map((L, i) => L.vis && i !== this.hover ? i : -1).filter(i => i >= 0);
+    const sig = vis.join(",") + "|" + Math.round(camDist / 3);
+    if (!this.fly && sig !== this.layoutSig) { this.layoutSig = sig; this.labelGoal = this.map.territories.map(t => [...t.label]); this.layoutLabels(vis); }
+    const ldr = this.leaders.geometry.attributes.position.array;
+    this.labels.forEach((L, i) => {
+      const T = this.map.territories[i], C = this.countries[i], g = this.labelGoal[i], b = this.labelXZ[i];
+      b[0] += (g[0] - b[0]) * 0.2; b[1] += (g[1] - b[1]) * 0.2;
+      L.m.visible = L.vis;
+      L.m.position.set(b[0], C.h + 0.04 + (L.inside ? 0 : 0.5), b[1]);
+      L.m.scale.set(L.H * L.aspect, 1, L.H);
+      const o = i * 6, out = L.vis && !L.inside && Math.hypot(b[0] - T.label[0], b[1] - T.label[1]) > L.H * 0.6;
+      if (out) { ldr[o] = T.label[0]; ldr[o + 1] = C.h + 0.02; ldr[o + 2] = T.label[1]; ldr[o + 3] = b[0]; ldr[o + 4] = L.m.position.y; ldr[o + 5] = b[1]; }
+      else for (let k = 0; k < 6; k++) ldr[o + k] = 0;
+    });
     if (selected != null) this.selLine.scale.y = this.countries[selected].h;
     if (this.hover != null) this.hoverLine.scale.y = this.countries[this.hover].h;
     this.leaders.geometry.attributes.position.needsUpdate = true;
@@ -652,7 +644,7 @@ export class WorldBoard {
     const lp = this.lights.geometry.attributes.position.array, lc = this.lights.geometry.attributes.color.array;
     this.lightPts.forEach((L, k) => {
       const n = this.S ? this.S.armies[L.t] : 4;
-      const glow = (L.cap ? 0.55 : 0.32) + (L.cap ? 0.45 : 0.25) * Math.min(1, n / 12);
+      const glow = 0.3 + 0.35 * Math.min(1, n / 12);
       const tw = 0.9 + 0.1 * Math.sin(time * 2.3 + k * 1.7);
       lp[k * 3] = L.x; lp[k * 3 + 1] = this.countries[L.t].h + 0.04; lp[k * 3 + 2] = L.z;
       lc[k * 3] = glow * tw; lc[k * 3 + 1] = glow * tw * 0.8; lc[k * 3 + 2] = glow * tw * 0.5;
