@@ -1,14 +1,15 @@
 // Connects the rules, the 3D board and the on-screen panels.
-import { buildMap } from "./map.js";
+import { loadWorld } from "./world.js";
 import * as G from "./game.js";
-import { Board3D } from "./board3d.js";
+import { WorldBoard } from "./worldboard.js";
 import { aiAction } from "./ai.js";
 
 const $ = id => document.getElementById(id);
-const map = buildMap();
-const board = new Board3D($("board"), map);
+const map = await loadWorld();
+const board = new WorldBoard($("board"), map);
 const T = map.territories;
-const sleep = ms => new Promise(r => setTimeout(r, ms));
+let speed = 1;         // computer speed: 1x, 2x, 4x
+const sleep = ms => new Promise(r => setTimeout(r, ms / speed));
 
 let S = null;          // game state
 let sel = null, tgt = null;
@@ -51,6 +52,7 @@ document.addEventListener("click", e => {
   if (e.target.closest("[data-close]") || e.target.classList.contains("modal") && e.target.id === "help") $("help").hidden = true;
 });
 $("helpBtn").onclick = () => $("help").hidden = false;
+$("speedBtn").onclick = () => { speed = speed === 4 ? 1 : speed * 2; $("speedBtn").textContent = `Speed ${speed}x`; };
 
 /* ---------- helpers ---------- */
 const P = i => S.players[i];
@@ -94,7 +96,7 @@ function refresh() {
   drawPanel(); drawLegend(); drawLog();
   if (S.phase === "over") {
     $("winText").textContent = P(S.winner).name + " wins!";
-    $("winSub").textContent = `Conquered every island in ${S.round} rounds.`;
+    $("winSub").textContent = `Took over the whole world in ${S.round} rounds.`;
     setTimeout(() => $("win").hidden = false, 900);
   }
 }
@@ -121,7 +123,7 @@ function vsHTML(a, b) {
 
 function drawPanel() {
   const el = $("panel");
-  if (S.phase === "over") { el.innerHTML = `<h3>Game over</h3><p>${pname(S.winner)} rules the islands.</p>`; return; }
+  if (S.phase === "over") { el.innerHTML = `<h3>Game over</h3><p>${pname(S.winner)} rules the world.</p>`; return; }
   if (!isHuman()) {
     el.innerHTML = `<h3>${pname(S.turn)} is playing…</h3><p class="hint">Watch the board. Their moves show up in the log.</p>
       ${S.phase === "attack" && sel != null && tgt != null ? vsHTML(sel, tgt) : ""}${battleHTML()}`;
@@ -131,14 +133,14 @@ function drawPanel() {
     const info = G.reinforceInfo(S, map, S.turn);
     el.innerHTML = `<h3>Place new armies</h3>
       <div class="big">${S.reinforcements}</div>
-      <p class="hint">${info.base} for your land${info.bonus ? ` + ${info.bonus} island bonus (${info.islands.join(", ")})` : ""}</p>
-      <p>Click your glowing territories to add armies.</p>
+      <p class="hint">${info.base} for your land${info.bonus ? ` + ${info.bonus} region bonus (${info.regions.join(", ")})` : ""}</p>
+      <p>Click your glowing countries to add armies. Countries grow taller as they get more armies.</p>
       <p class="hint" style="margin-top:12px">Armies per click:</p>
       <div class="seg">${[1, 3, "all"].map(a => `<button data-amt="${a}" class="${amount === a ? "on" : ""}">${a === "all" ? "All" : "+" + a}</button>`).join("")}</div>`;
   } else if (S.phase === "attack") {
     let body;
-    if (sel == null) body = `<p>Click one of your glowing territories to attack <b>from</b>. It needs at least 2 armies.</p>`;
-    else if (tgt == null) body = `<p>Attacking from ${tname(sel)}. Now click a glowing <b>enemy</b> territory next to it.</p>`;
+    if (sel == null) body = `<p>Click one of your glowing countries to attack <b>from</b>. It needs at least 2 armies.</p>`;
+    else if (tgt == null) body = `<p>Attacking from ${tname(sel)}. Now click a glowing <b>enemy</b> country next to it.</p>`;
     else body = vsHTML(sel, tgt) + `<div class="btns"><button class="danger" data-act="roll" ${S.armies[sel] < 2 ? "disabled" : ""}>Roll dice</button>
         <button data-act="blitz" ${S.armies[sel] < 2 ? "disabled" : ""} title="Keep rolling until you win or run out">Keep rolling</button></div>`;
     el.innerHTML = `<h3>Attack</h3>${body}${battleHTML()}<div class="btns"><button class="primary" data-act="endAttack">Done attacking →</button></div>`;
@@ -152,8 +154,8 @@ function drawPanel() {
       <div class="btns"><button class="primary" data-act="occupy">Move in</button></div>`;
   } else if (S.phase === "fortify") {
     let body;
-    if (sel == null) body = `<p>You can move armies once, between your own connected territories. Click where to move <b>from</b>, or end your turn.</p>`;
-    else if (tgt == null) body = `<p>Moving from ${tname(sel)}. Click a glowing territory to move <b>to</b>.</p>`;
+    if (sel == null) body = `<p>You can move armies once, between your own connected countries. Click where to move <b>from</b>, or end your turn.</p>`;
+    else if (tgt == null) body = `<p>Moving from ${tname(sel)}. Click a glowing country to move <b>to</b>.</p>`;
     else body = `<p>${tname(sel)} → ${tname(tgt)}</p><div class="big" id="mv">${moveN}</div>
         ${S.armies[sel] - 1 > 1 ? `<input type="range" id="slider" min="1" max="${S.armies[sel] - 1}" value="${moveN}">` : ""}
         <div class="btns"><button class="primary" data-act="fortify">Move armies</button></div>`;
@@ -164,23 +166,25 @@ function drawPanel() {
 function drawLegend() {
   const counts = S.players.map((_, i) => S.owner.filter(o => o === i).length);
   const total = S.players.map((_, i) => S.armies.reduce((s, a, t) => s + (S.owner[t] === i ? a : 0), 0));
-  $("legend").innerHTML = `<h4>ISLANDS · BONUS</h4>` + map.islands.map(is => {
-    const o = G.islandOwner(S, map, is.id);
-    return `<div class="is"><span>${o >= 0 ? `<span class="dot" style="background:${P(o).color};color:${P(o).color};width:9px;height:9px"></span> ` : ""}${is.name}</span><span class="bonus">+${is.bonus}</span></div>`;
-  }).join("") + `<div class="who"><h4>PLAYERS · LAND · ARMIES</h4>` + S.players.map((p, i) =>
-    `<div class="pl ${p.alive ? "" : "out"}"><span class="dot" style="background:${p.color};color:${p.color};width:10px;height:10px"></span>${p.name}<span>${counts[i]} · ${total[i]}</span></div>`).join("") + `</div>`;
+  $("legend").innerHTML = `<h4>PLAYERS · COUNTRIES · ARMIES</h4>` + S.players.map((p, i) =>
+    `<div class="pl ${p.alive ? "" : "out"}"><span class="dot" style="background:${p.color};color:${p.color};width:10px;height:10px"></span>${p.name}<span>${counts[i]} · ${total[i]}</span></div>`).join("") +
+    `<h4 class="rh">REGIONS · ${me().name.toUpperCase()} HAS · BONUS</h4><div class="regions">` + map.regions.map(is => {
+    const o = G.regionOwner(S, map, is.id), have = is.territories.filter(t => S.owner[t] === S.turn).length;
+    return `<div class="is"><span>${o >= 0 ? `<span class="dot" style="background:${P(o).color};color:${P(o).color};width:9px;height:9px"></span> ` : ""}${is.name}</span><span class="cnt">${have}/${is.territories.length}</span><span class="bonus">+${is.bonus}</span></div>`;
+  }).join("") + `</div>`;
 }
 function drawLog() {
-  $("log").innerHTML = `<h4>WAR LOG</h4>` + S.log.slice(-4).reverse().map(l =>
+  $("log").innerHTML = `<h4>WAR LOG</h4>` + S.log.slice(-3).reverse().map(l =>
     `<div>${l.p >= 0 ? `<span class="dot" style="background:${P(l.p).color}"></span>${P(l.p).name} ` : ""}${l.msg}</div>`).join("");
 }
 
 /* ---------- player input ---------- */
 board.onHover = (t, e) => {
   const tip = $("tip");
-  if (t == null || !S) { tip.hidden = true; return; }
-  const is = map.islands[T[t].island];
-  tip.innerHTML = `<b>${T[t].name}</b><small>${is.name} · ${P(S.owner[t]).name}</small>${S.armies[t]} ${S.armies[t] === 1 ? "army" : "armies"}`;
+  if (t == null) { tip.hidden = true; return; }
+  const is = map.regions[T[t].region];
+  tip.innerHTML = `<b>${T[t].flag} ${T[t].name}</b><small>${is.name}${T[t].capital ? " · capital " + T[t].capital : ""}</small>` +
+    (S ? `${pname(S.owner[t])} · ${S.armies[t]} ${S.armies[t] === 1 ? "army" : "armies"}` : "");
   tip.style.left = e.clientX + "px"; tip.style.top = e.clientY + "px"; tip.hidden = false;
 };
 
@@ -189,24 +193,24 @@ board.onClick = t => {
   const mine = t != null && S.owner[t] === S.turn;
   if (t == null) { sel = tgt = null; refresh(); return; }
   if (S.phase === "reinforce") {
-    if (!mine) return toast("Place armies on <b>your own</b> territories (the glowing ones).");
+    if (!mine) return toast("Place armies on <b>your own</b> countries (the glowing ones).");
     G.place(S, map, t, amount === "all" ? S.reinforcements : amount);
     if (S.phase === "attack") toast("All armies placed. Time to attack!");
   } else if (S.phase === "attack") {
     battle = null;
     if (mine) {
       if (G.canAttackFrom(S, map, t)) { sel = t; tgt = null; }
-      else { sel = tgt = null; toast(S.armies[t] < 2 ? "You need at least 2 armies to attack from there." : "No enemies next to that territory."); }
+      else { sel = tgt = null; toast(S.armies[t] < 2 ? "You need at least 2 armies to attack from there." : "No enemies next to that country."); }
     } else if (sel != null && T[sel].adj.includes(t)) { tgt = t; }
     else {
       const from = T[t].adj.filter(a => G.canAttackFrom(S, map, a) && S.owner[a] === S.turn).sort((a, b) => S.armies[b] - S.armies[a])[0];
-      if (from != null) { sel = from; tgt = t; } else toast("None of your territories next to that one can attack.");
+      if (from != null) { sel = from; tgt = t; } else toast("None of your countries next to that one can attack.");
     }
   } else if (S.phase === "fortify") {
     if (!mine) return;
     if (sel != null && t !== sel && G.connected(S, map, sel).has(t)) { tgt = t; moveN = S.armies[sel] - 1; }
     else if (S.armies[t] > 1 && G.connected(S, map, t).size) { sel = t; tgt = null; }
-    else toast("Pick a territory with 2+ armies that connects to your other land.");
+    else toast("Pick a country with 2+ armies that connects to your other land.");
   }
   refresh();
 };

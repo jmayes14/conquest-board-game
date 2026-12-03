@@ -1,9 +1,18 @@
-# Archipelago (working title)
+# World Game (working title)
 
-A 3D, browser-based strategy board game for a final class project. Players
-control armies on hex-tile islands, attack neighbors with dice, and try to
-take over the whole map. The genre is territory conquest; the map, look,
-name and twist are original.
+A 3D, browser-based strategy board game on the real world, for a final class
+project. Players will be real leaders and CEOs, each with a secret objective
+and a secret red line. Whoever gets closest to their objective wins. Crossing
+your red line is allowed but triggers a random Fallout card, and each crossing
+makes the odds worse.
+
+## Map
+- 197 countries: the 193 UN members, plus Vatican City, Palestine, Taiwan and Kosovo.
+- Shapes: Natural Earth 1:50m (world-atlas@2.0.2), Equal Earth projection. Names, regions and land borders: mledoze/world-countries.
+- Crimea is drawn as part of Ukraine (UN General Assembly Resolution 68/262). The source data draws it as Russian, so the build script moves it.
+- Neighbors are real land borders, plus sea crossings under about 400 km, plus five ocean routes.
+- Other land (Greenland, Western Sahara, overseas territories) is shown in gray and isn't playable.
+- Rebuild with `npm install && npm run build-world`, which writes `data/world.json`.
 
 ## Run it
 Uses JavaScript modules, so it needs a tiny local web server (opening the file directly won't work):
@@ -14,17 +23,20 @@ Uses JavaScript modules, so it needs a tiny local web server (opening the file d
 Then open http://localhost:8771. Add `#watch` to the URL to watch three computers play.
 
 ## Files
-- `js/map.js` builds the islands, territories and sea routes (plain data)
+- `tools/build-world.js` builds `data/world.json` (run once; output is committed)
+- `js/world.js` loads the world data
 - `js/game.js` the rules; the whole game is one plain state object (ready for online play)
 - `js/ai.js` the computer opponent
-- `js/board3d.js` the 3D board (Three.js 0.160 from jsDelivr)
+- `js/worldboard.js` the 3D world board (Three.js 0.160 from jsDelivr)
 - `js/main.js` panels, clicks and turn flow
 
 ## Roadmap
-1. Twist + theme (not chosen yet)
-2. ~~3D board~~ (prototype done)
+1. ~~3D board~~ (done; island prototype is in git history)
+2. ~~Real-world map, 197 countries~~ (done)
 3. ~~Core rules: reinforce, attack, move~~ (done)
-4. Twist rules
-5. Online multiplayer (plan: Firebase, room codes)
-6. Polish: sound, 3D dice, start screen art
-7. Publish (GitHub Pages)
+4. Roles: leaders (armies) and CEOs (money and deals), with real names kept in one data file
+5. Secret objectives, secret red lines, Fallout cards
+6. Neutral countries (not everyone starts owning land)
+7. Online multiplayer (plan: Firebase, room codes)
+8. Polish: sound, 3D dice, start screen art
+9. Publish (GitHub Pages)

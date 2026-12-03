@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Archipelago — prototype</title>
+<title>World Game — prototype</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600;800&family=Inter:wght@400;600;800&display=swap">
 <link rel="stylesheet" href="css/style.css">
@@ -24,6 +24,7 @@
     <li data-p="attack"><b>2</b> Attack</li>
     <li data-p="fortify"><b>3</b> Move</li>
   </ol>
+  <button class="ghost" id="speedBtn" title="How fast computer players move">Speed 1x</button>
   <button class="ghost" id="helpBtn">How to play</button>
 </header>
 
@@ -37,8 +38,8 @@
 <div id="start" class="modal">
   <div class="card">
     <p class="kicker">WORKING TITLE</p>
-    <h1>Archipelago</h1>
-    <p class="sub">A 3D strategy game of islands, armies and dice.</p>
+    <h1>World Game</h1>
+    <p class="sub">A 3D strategy game played on the real world: 197 countries.</p>
     <div id="seats"></div>
     <div class="row">
       <button class="primary" id="startBtn">Start game</button>
@@ -53,15 +54,15 @@
   <div class="card help">
     <button class="x" data-close>✕</button>
     <h2>How to play</h2>
-    <p><b>Goal:</b> take over every territory on the map. Each colored area is a territory, and the number above its piece is how many armies are there.</p>
+    <p><b>Goal (for now):</b> take over every country. A country's color shows who owns it, and its number is how many armies are there. Countries rise higher as they gather more armies. <i>Objectives, red lines, leaders and CEOs are coming next.</i></p>
     <ol>
-      <li><b>Reinforce.</b> You get new armies at the start of your turn: at least 3, more if you own lots of land, plus a <b>bonus</b> for owning a whole island (shown next to each island's name). Click your territories to place them.</li>
-      <li><b>Attack</b> (as much as you want). Click one of your territories with 2+ armies, then a neighboring enemy. You roll up to 3 dice and the defender rolls up to 2. The highest dice are compared, then the second-highest. Higher number wins, and <b>ties go to the defender</b>. Each loss removes 1 army. Get an enemy territory down to 0 and you capture it, then move armies in.</li>
-      <li><b>Move</b> (once). Shift armies from one of your territories to another one connected through your own land. This ends your turn.</li>
+      <li><b>Reinforce.</b> You get new armies at the start of your turn: at least 3, more if you own lots of land, plus a <b>bonus</b> for owning every country in a region (see the list on the left). Click your countries to place them.</li>
+      <li><b>Attack</b> (as much as you want). Click one of your countries with 2+ armies, then a neighboring enemy. You roll up to 3 dice and the defender rolls up to 2. The highest dice are compared, then the second-highest. Higher number wins, and <b>ties go to the defender</b>. Each loss removes 1 army. Get an enemy country down to 0 and you capture it, then move armies in.</li>
+      <li><b>Move</b> (once). Shift armies from one of your countries to another one connected through your own land. This ends your turn.</li>
     </ol>
-    <p><b>Neighbors:</b> territories that touch, plus ones joined by a dashed <b>sea route</b> over the water.</p>
-    <p><b>Tips:</b> attack with more armies than the defender has. Hold whole islands for the bonus. Pile armies on your borders, not deep inside your land.</p>
-    <p class="fine">Camera: drag to spin, scroll or pinch to zoom, right-drag to slide.</p>
+    <p><b>Neighbors:</b> countries that share a real border, plus countries close across the sea (under about 400 km), plus a few ocean routes shown as dashed lines.</p>
+    <p><b>Tips:</b> attack with more armies than the defender has. Hold whole regions for the bonus. Pile armies on your borders, not deep inside your land.</p>
+    <p class="fine">Camera: drag to move around the map, scroll or pinch to zoom, right-drag to tilt and turn. Zoom in to see the numbers on small countries.</p>
   </div>
 </div>
 

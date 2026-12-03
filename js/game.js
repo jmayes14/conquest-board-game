@@ -17,27 +17,27 @@ export function newGame(map, players) {
   shuffle([...Array(n).keys()]).forEach((t, i) => owner[t] = i % P);
   const S = { players: players.map((p, i) => ({ ...p, color: COLORS[i], alive: true })), owner, armies,
     turn: 0, round: 1, phase: "reinforce", reinforcements: 0, pending: null, winner: null, log: [] };
-  const start = { 2: 26, 3: 21, 4: 18 }[P];
+  const start = Math.ceil(n / P) + { 2: 40, 3: 30, 4: 24 }[P]; // one army per country plus extras
   for (let p = 0; p < P; p++) {
     const mine = owned(S, p);
     for (let left = start - mine.length; left > 0; left--) armies[mine[Math.floor(Math.random() * mine.length)]]++;
   }
-  log(S, -1, "The islands have been divided. Let the war begin!");
+  log(S, -1, "The world has been divided. Let the game begin!");
   beginTurn(S, map);
   return S;
 }
 
-export function islandOwner(S, map, i) {
-  const ts = map.islands[i].territories, o = S.owner[ts[0]];
+export function regionOwner(S, map, i) {
+  const ts = map.regions[i].territories, o = S.owner[ts[0]];
   return ts.every(t => S.owner[t] === o) ? o : -1;
 }
 
 export function reinforceInfo(S, map, p) {
   const n = owned(S, p).length;
   const base = Math.max(3, Math.floor(n / 3));
-  const islands = map.islands.filter(is => islandOwner(S, map, is.id) === p);
-  const bonus = islands.reduce((s, is) => s + is.bonus, 0);
-  return { base, bonus, islands: islands.map(i => i.name), total: base + bonus };
+  const held = map.regions.filter(is => regionOwner(S, map, is.id) === p);
+  const bonus = held.reduce((s, is) => s + is.bonus, 0);
+  return { base, bonus, regions: held.map(i => i.name), total: base + bonus };
 }
 
 function beginTurn(S, map) {

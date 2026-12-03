@@ -1,11 +1,11 @@
 // A simple computer opponent. Each call returns the next single move,
 // so the screen can show it step by step.
-import { enemyNeighbors, connected, islandOwner } from "./game.js";
+import { enemyNeighbors, connected, regionOwner } from "./game.js";
 
 let attacksThisTurn = 0, turnKey = "";
 
-function islandProgress(S, map, p, t) {
-  const ts = map.islands[map.territories[t].island].territories;
+function regionProgress(S, map, p, t) {
+  const ts = map.regions[map.territories[t].region].territories;
   return ts.filter(x => S.owner[x] === p).length / ts.length;
 }
 
@@ -16,13 +16,13 @@ export function aiAction(S, map) {
   if (k !== turnKey) { turnKey = k; attacksThisTurn = 0; }
 
   if (S.phase === "reinforce") {
-    // stack armies where we can win a fight, favoring islands we nearly own
+    // stack armies where we can win a fight, favoring regions we nearly own
     let best = mine[0], bs = -Infinity;
     mine.forEach(t => {
       const en = enemyNeighbors(S, map, t);
       if (!en.length) return;
       const weakest = Math.min(...en.map(e => S.armies[e]));
-      const s = S.armies[t] - weakest + 4 * islandProgress(S, map, p, t) + Math.random();
+      const s = S.armies[t] - weakest + 4 * regionProgress(S, map, p, t) + Math.random();
       if (s > bs) { bs = s; best = t; }
     });
     return { type: "place", t: best, n: S.reinforcements };
@@ -40,9 +40,9 @@ export function aiAction(S, map) {
       if (S.armies[from] < 3) return;
       enemyNeighbors(S, map, from).forEach(to => {
         if (S.armies[from] < S.armies[to] + 2) return;
-        const isl = map.territories[to].island;
-        const completes = islandProgress(S, map, p, to) + 1 / map.islands[isl].territories.length >= 0.999;
-        const breaks = islandOwner(S, map, isl) >= 0 ? 2 : 0;
+        const isl = map.territories[to].region;
+        const completes = regionProgress(S, map, p, to) + 1 / map.regions[isl].territories.length >= 0.999;
+        const breaks = regionOwner(S, map, isl) >= 0 ? 2 : 0;
         const s = S.armies[from] / (S.armies[to] + 1) + (completes ? 3 : 0) + breaks;
         if (s > bs) { bs = s; best = { from, to }; }
       });

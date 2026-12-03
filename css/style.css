@@ -63,15 +63,19 @@ input[type=range] { width: 100%; accent-color: #ffd966; margin-top: 10px; }
 .result { text-align: center; margin-top: 8px; font-weight: 700; }
 
 /* legend + log */
-#legend { position: fixed; left: 16px; top: 74px; padding: 12px 14px; width: 220px; }
+#legend { position: fixed; left: 16px; top: 74px; padding: 12px 14px; width: 250px; max-height: calc(100vh - 230px); overflow: auto; }
+#legend h4.rh { margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--line); }
+#legend .pl { display: flex; align-items: center; gap: 8px; font-size: 13px; padding: 2px 0; }
+#legend .is .cnt { margin-left: auto; color: var(--muted); font-size: 12px; }
+#legend .is .bonus { width: 28px; text-align: right; }
 #legend h4, #log h4 { margin: 0 0 8px; font-size: 11px; letter-spacing: .12em; color: var(--muted); }
-#legend .is { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 4px 0; font-size: 13px; }
+#legend .is { display: flex; align-items: center; gap: 8px; padding: 2px 0; font-size: 12.5px; }
 #legend .is .bonus { color: var(--gold); font-weight: 700; }
 #legend .who { display: flex; gap: 6px; padding-top: 8px; margin-top: 6px; border-top: 1px solid var(--line); flex-direction: column; }
 #legend .pl { display: flex; align-items: center; gap: 8px; font-size: 13px; }
 #legend .pl.out { opacity: .4; text-decoration: line-through; }
 #legend .pl span:last-child { margin-left: auto; color: var(--muted); }
-#log { position: fixed; left: 16px; bottom: 16px; width: 300px; padding: 10px 14px; font-size: 12.5px; }
+#log { position: fixed; left: 16px; bottom: 16px; width: 250px; max-height: 130px; overflow: hidden; padding: 10px 14px; font-size: 12.5px; }
 #log div { padding: 2px 0; color: #c7d6e2; }
 #log div .dot { width: 8px; height: 8px; margin-right: 6px; box-shadow: none; }
 
