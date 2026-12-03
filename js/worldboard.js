@@ -106,7 +106,12 @@ export class WorldBoard {
     const dom = r.domElement;
     dom.addEventListener("pointermove", e => {
       const t = this.pick(e);
-      if (t !== this.hover) { this.hover = t; dom.style.cursor = t == null ? "" : "pointer"; }
+      if (t !== this.hover) {
+        this.hover = t; dom.style.cursor = t == null ? "" : "pointer";
+        this.hoverLine.geometry.dispose();
+        this.hoverLine.geometry = t == null ? new THREE.BufferGeometry() : this.outlineOf(this.map.territories[t].polys);
+        this.hoverLine.visible = t != null;
+      }
       this.onHover && this.onHover(t, e);
     });
     dom.addEventListener("pointerleave", () => { this.hover = null; this.onHover && this.onHover(null); });
@@ -368,23 +373,57 @@ export class WorldBoard {
     }
   }
 
-  buildLabels() { // small number badges, shown when zoomed in or when they matter
-    this.labels = this.map.territories.map(T => {
-      const cv = document.createElement("canvas"); cv.width = 128; cv.height = 72;
+  // Badges sit over each country. In crowded places (Europe, the Middle East, the Caribbean...)
+  // they're pushed apart so none overlap, and a thin line points back to the country.
+  layoutBadges() {
+    const T = this.map.territories, n = T.length;
+    const P = T.map(t => [...t.label]), DX = 1.8, DZ = 0.98; // badge footprint in map units at continent zoom
+    for (let it = 0; it < 400; it++) {
+      for (let a = 0; a < n; a++) for (let b = a + 1; b < n; b++) {
+        const dx = P[b][0] - P[a][0], dz = P[b][1] - P[a][1];
+        const ex = Math.abs(dx) / DX, ez = Math.abs(dz) / DZ;
+        if (ex >= 1 || ez >= 1) continue;
+        // overlapping: push apart along the easier direction
+        if (1 - ex < 1 - ez) { const push = (DX - Math.abs(dx)) / 2 * Math.sign(dx || (a % 2 ? 1 : -1)); P[a][0] -= push * 0.5; P[b][0] += push * 0.5; }
+        else { const push = (DZ - Math.abs(dz)) / 2 * Math.sign(dz || (b % 2 ? 1 : -1)); P[a][1] -= push * 0.5; P[b][1] += push * 0.5; }
+      }
+      for (let a = 0; a < n; a++) { P[a][0] += (T[a].label[0] - P[a][0]) * 0.03; P[a][1] += (T[a].label[1] - P[a][1]) * 0.03; }
+    }
+    return P;
+  }
+
+  buildLabels() {
+    this.badgeXZ = this.layoutBadges();
+    this.labels = this.map.territories.map((T, i) => {
+      const cv = document.createElement("canvas"); cv.width = 176; cv.height = 72;
       const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace;
       const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, depthTest: false, transparent: true, sizeAttenuation: false }));
-      sp.scale.set(0.032, 0.018, 1); sp.renderOrder = 10; sp.position.set(T.label[0], 1, T.label[1]); sp.visible = false;
+      sp.scale.set(0.054, 0.022, 1); sp.renderOrder = 10; sp.position.set(this.badgeXZ[i][0], 1, this.badgeXZ[i][1]); sp.visible = false;
+      sp.userData.t = i;
       this.scene.add(sp);
-      return { sp, cv, tex, n: null, color: null };
+      const off = Math.hypot(this.badgeXZ[i][0] - T.label[0], this.badgeXZ[i][1] - T.label[1]);
+      return { sp, cv, tex, n: null, color: null, moved: off > 0.45 };
     });
+    // pointer lines from moved badges back to their country
+    const g = new THREE.BufferGeometry();
+    g.setAttribute("position", new THREE.Float32BufferAttribute(new Float32Array(this.labels.length * 6), 3));
+    this.leaders = new THREE.LineSegments(g, new THREE.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.55, depthTest: false }));
+    this.leaders.renderOrder = 9; this.leaders.frustumCulled = false;
+    this.scene.add(this.leaders);
+    // white outline for the country under the mouse
+    this.hoverLine = new THREE.LineSegments(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({ color: 0xffffff, depthTest: false }));
+    this.hoverLine.renderOrder = 19; this.hoverLine.visible = false; this.scene.add(this.hoverLine);
   }
-  drawLabel(L, n, color) {
+  drawLabel(L, n, color, flag) {
     const x = L.cv.getContext("2d");
-    x.clearRect(0, 0, 128, 72);
-    x.fillStyle = "rgba(8,14,24,0.9)"; x.strokeStyle = color; x.lineWidth = 7;
-    x.beginPath(); x.roundRect(6, 6, 116, 60, 30); x.fill(); x.stroke();
-    x.fillStyle = "#fff"; x.font = "800 40px Inter, system-ui, sans-serif"; x.textAlign = "center"; x.textBaseline = "middle";
-    x.fillText(n, 64, 38);
+    x.clearRect(0, 0, 176, 72);
+    x.fillStyle = "rgba(8,14,24,0.92)"; x.strokeStyle = color; x.lineWidth = 7;
+    x.beginPath(); x.roundRect(5, 6, 166, 60, 30); x.fill(); x.stroke();
+    x.textBaseline = "middle";
+    x.font = "42px 'Apple Color Emoji','Segoe UI Emoji','Noto Color Emoji',sans-serif"; x.textAlign = "center";
+    x.fillText(flag, 54, 40);
+    x.fillStyle = "#fff"; x.font = "800 38px Inter, system-ui, sans-serif"; x.textAlign = "center";
+    x.fillText(n, 118, 39);
     L.tex.needsUpdate = true;
   }
 
@@ -436,7 +475,7 @@ export class WorldBoard {
       const chips = chipsFor(n);
       if (chips > K.n) K.drop = 1;
       K.n = chips; K.color = col;
-      if (S && (L.n !== n || L.color !== col)) { this.drawLabel(L, n, col); L.n = n; L.color = col; }
+      if (S && (L.n !== n || L.color !== col)) { this.drawLabel(L, n, col, T.flag); L.n = n; L.color = col; }
     });
   }
 
@@ -486,6 +525,8 @@ export class WorldBoard {
     const rect = this.renderer.domElement.getBoundingClientRect();
     this.ptr.set(((e.clientX - rect.left) / rect.width) * 2 - 1, -((e.clientY - rect.top) / rect.height) * 2 + 1);
     this.ray.setFromCamera(this.ptr, this.camera);
+    const badge = this.ray.intersectObjects(this.labels.filter(L => L.sp.visible).map(L => L.sp), false)[0];
+    if (badge) return badge.object.userData.t; // badges are easier to hit than tiny countries
     const hit = this.ray.intersectObjects(this.countries.map(c => c.mesh), false)[0];
     return hit ? hit.object.userData.t : null;
   }
@@ -552,7 +593,7 @@ export class WorldBoard {
       // countries outside the continent you're looking at fade back
       if (this.focusSet && !this.focusSet.has(i) && i !== selected && !targets.has(i)) c.lerp(GRAY, 0.55).multiplyScalar(0.3);
       C.top.color.copy(c);
-      C.h += (C.goal + (i === selected ? 0.15 : 0) - C.h) * 0.12;
+      C.h += (C.goal + (i === selected ? 0.15 : 0) + (i === this.hover ? 0.22 : 0) - C.h) * 0.12;
       C.mesh.scale.y = C.h;
       if (C.shake) { const k = 1 - (now - C.shake) / 1200; if (k <= 0) { C.shake = 0; C.mesh.position.x = 0; } else C.mesh.position.x = Math.sin(now * 0.07) * 0.18 * k; }
 
@@ -571,14 +612,20 @@ export class WorldBoard {
         chipI++;
       }
       const L = this.labels[i];
-      L.sp.position.y = C.h + ch * K.n * 1.06 + 0.35;
-      const near = this.focusSet && this.focusSet.has(i) ? 0.011 : 0.045; // countries on the continent you're viewing show their numbers sooner
-      L.sp.visible = !!this.S && (T.size / camDist > near || i === selected || targets.has(i) || i === this.hover);
+      L.sp.position.y = L.moved ? C.h + 0.6 : C.h + ch * K.n * 1.06 + 0.35;
+      // every country on the continent you're viewing shows its badge; elsewhere only big ones
+      const inView = this.focusSet && this.focusSet.has(i);
+      L.sp.visible = !!this.S && (inView || T.size / camDist > 0.045 || i === selected || targets.has(i) || i === this.hover);
+      const lp = this.leaders.geometry.attributes.position.array, o = i * 6;
+      if (L.sp.visible && L.moved) { lp[o] = T.label[0]; lp[o + 1] = C.h + 0.02; lp[o + 2] = T.label[1]; lp[o + 3] = L.sp.position.x; lp[o + 4] = L.sp.position.y; lp[o + 5] = L.sp.position.z; }
+      else for (let k = 0; k < 6; k++) lp[o + k] = 0;
     });
     this.chips.count = chipI;
     this.chips.instanceMatrix.needsUpdate = true;
     if (this.chips.instanceColor) this.chips.instanceColor.needsUpdate = true;
     if (selected != null) this.selLine.scale.y = this.countries[selected].h;
+    if (this.hover != null) this.hoverLine.scale.y = this.countries[this.hover].h;
+    this.leaders.geometry.attributes.position.needsUpdate = true;
 
     // city lights: brighter where more armies are stationed
     const lp = this.lights.geometry.attributes.position.array, lc = this.lights.geometry.attributes.color.array;
