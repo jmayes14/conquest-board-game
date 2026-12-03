@@ -4,7 +4,7 @@ import * as THREE from "three";
 import { MapControls } from "three/addons/controls/MapControls.js";
 import { active } from "./events.js";
 
-const WHITE = new THREE.Color(1, 1, 1);
+const WHITE = new THREE.Color(1, 1, 1), GRAY = new THREE.Color(0.25, 0.27, 0.3);
 const BASE_H = 0.3;
 const heightFor = n => BASE_H + 0.09 * Math.sqrt(n || 0);
 // the playing area (ocean) on the board
@@ -110,7 +110,8 @@ export class WorldBoard {
       this.onHover && this.onHover(t, e);
     });
     dom.addEventListener("pointerleave", () => { this.hover = null; this.onHover && this.onHover(null); });
-    dom.addEventListener("pointerdown", e => { this.down = [e.clientX, e.clientY]; });
+    dom.addEventListener("pointerdown", e => { this.down = [e.clientX, e.clientY]; this.fly = null; });
+    dom.addEventListener("wheel", () => { this.fly = null; }, { passive: true });
     dom.addEventListener("pointerup", e => {
       if (!this.down) return;
       const moved = Math.hypot(e.clientX - this.down[0], e.clientY - this.down[1]);
@@ -403,7 +404,7 @@ export class WorldBoard {
     (ev.territories || []).forEach((t, i) => setTimeout(() => this.flash(t, color, 1600), i * 40));
     const c = ev.epicenter ?? (ev.territories || [])[0];
     if (c != null) {
-      this.focus(c);
+      (ev.territories || []).length > 1 ? this.showCountries(ev.territories, 4) : this.focus(c);
       if (["tsunami", "earthquake", "volcano", "pandemic"].includes(ev.id)) {
         [0, 450, 900].forEach(d => setTimeout(() => this.ring(c, color, ev.id === "tsunami" ? 22 : 10), d));
       }
@@ -461,7 +462,25 @@ export class WorldBoard {
   }
 
   flash(t, color, ms = 700) { this.flashes.set(t, { c: new THREE.Color(color), t0: performance.now(), ms }); }
-  focus(t) { const [x, z] = this.map.territories[t].label; this.focusTo = new THREE.Vector3(x, 0, z); }
+  focus(t) { this.showCountries([t]); }
+
+  // smoothly fly the camera to show a box of the map {x0, x1, z0, z1}
+  flyTo(box, ms = 1100) {
+    const a = this.el.clientWidth / this.el.clientHeight, tan = Math.tan(THREE.MathUtils.degToRad(19));
+    const side = this.el.clientWidth > 900 ? 0.72 : 1; // side panels cover part of the screen on wide screens
+    const w = box.x1 - box.x0, h = box.z1 - box.z0;
+    const d = Math.max(w / (2 * tan * a * side), (h * 1.1) / (2 * tan), 12);
+    const tgt = new THREE.Vector3((box.x0 + box.x1) / 2, 0, (box.z0 + box.z1) / 2);
+    const pos = tgt.clone().add(new THREE.Vector3(0, d * 0.9, d * 0.44));
+    this.fly = { p0: this.camera.position.clone(), t0: this.controls.target.clone(), p1: pos, t1: tgt, start: performance.now(), ms };
+  }
+  // fly to fit a few countries (e.g. an attacker and its target)
+  showCountries(ts, pad = 5) {
+    const L = ts.map(t => this.map.territories[t].label);
+    const xs = L.map(l => l[0]), zs = L.map(l => l[1]);
+    this.flyTo({ x0: Math.min(...xs) - pad, x1: Math.max(...xs) + pad, z0: Math.min(...zs) - pad, z1: Math.max(...zs) + pad });
+  }
+  showWorld() { this.flyTo({ x0: -64, x1: 64, z0: -32, z1: 26 }); }
 
   pick(e) {
     const rect = this.renderer.domElement.getBoundingClientRect();
@@ -490,10 +509,11 @@ export class WorldBoard {
   frame() {
     const time = this.clock.getElapsedTime(), dt = Math.min(0.05, time - this.last), now = performance.now();
     this.last = time;
-    if (this.focusTo) {
-      const d = this.focusTo.clone().sub(this.controls.target).multiplyScalar(0.06);
-      this.controls.target.add(d); this.camera.position.add(d);
-      if (d.length() < 0.01) this.focusTo = null;
+    if (this.fly) {
+      const k = Math.min(1, (now - this.fly.start) / this.fly.ms), e = k < 0.5 ? 4 * k * k * k : 1 - Math.pow(-2 * k + 2, 3) / 2;
+      this.camera.position.lerpVectors(this.fly.p0, this.fly.p1, e);
+      this.controls.target.lerpVectors(this.fly.t0, this.fly.t1, e);
+      if (k >= 1) this.fly = null;
     }
     const t = this.controls.target, cx = THREE.MathUtils.clamp(t.x, -62, 62) - t.x, cz = THREE.MathUtils.clamp(t.z, -32, 26) - t.z;
     if (cx || cz) { t.x += cx; t.z += cz; this.camera.position.x += cx; this.camera.position.z += cz; }
@@ -529,6 +549,8 @@ export class WorldBoard {
       const tint = this.tint && this.tint.get(i);
       if (tint) c.lerp(tint, 0.38 + 0.08 * Math.sin(time * 1.5));
       if (i === this.hover) c.lerp(WHITE, 0.15);
+      // countries outside the continent you're looking at fade back
+      if (this.focusSet && !this.focusSet.has(i) && i !== selected && !targets.has(i)) c.lerp(GRAY, 0.55).multiplyScalar(0.3);
       C.top.color.copy(c);
       C.h += (C.goal + (i === selected ? 0.15 : 0) - C.h) * 0.12;
       C.mesh.scale.y = C.h;
@@ -550,7 +572,8 @@ export class WorldBoard {
       }
       const L = this.labels[i];
       L.sp.position.y = C.h + ch * K.n * 1.06 + 0.35;
-      L.sp.visible = !!this.S && (T.size / camDist > 0.045 || i === selected || targets.has(i) || i === this.hover);
+      const near = this.focusSet && this.focusSet.has(i) ? 0.011 : 0.045; // countries on the continent you're viewing show their numbers sooner
+      L.sp.visible = !!this.S && (T.size / camDist > near || i === selected || targets.has(i) || i === this.hover);
     });
     this.chips.count = chipI;
     this.chips.instanceMatrix.needsUpdate = true;

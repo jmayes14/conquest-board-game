@@ -28,6 +28,9 @@ Uses JavaScript modules, so it needs a tiny local web server (opening the file d
 
 Then open http://localhost:8771. Add `#watch` to the URL to watch three computers play.
 
+## Getting around
+A continent bar (or keys 0–7) flies the camera to each continent. Other continents fade back, and every country on the one you're viewing shows its army count. Your turn starts on your strongest continent. The attack panel lists all targets, including ones across the ocean.
+
 ## World events
 Every 3–5 rounds (random), or every round in Chaos mode, something happens. The mode is picked on the start screen.
 - World events: drought, tsunami, earthquake, hurricane, pandemic, volcano, rebellion (hits the leader), recession, UN ceasefire, bumper harvest.

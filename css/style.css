@@ -137,3 +137,21 @@ input[type=range] { width: 100%; accent-color: #ffd966; margin-top: 10px; }
 .news div { font-size: 12.5px; color: #d3e0ea; padding: 3px 0; display: flex; justify-content: space-between; gap: 8px; }
 .news div span { color: var(--muted); white-space: nowrap; }
 @media (max-width: 760px) { #eventCard { bottom: auto; top: 60px; } }
+
+/* continent bar */
+#conts { position: fixed; top: 72px; left: 50%; transform: translateX(-50%); display: flex; gap: 4px; padding: 5px; max-width: calc(100vw - 32px); overflow-x: auto;
+  background: var(--glass); backdrop-filter: blur(10px); border: 1px solid var(--line); border-radius: 999px; scrollbar-width: none; }
+#conts button { border: 0; background: transparent; border-radius: 999px; padding: 6px 12px; font-size: 13px; white-space: nowrap; color: #c7d6e2; }
+#conts button span { margin-left: 4px; font-size: 11px; color: var(--muted); background: rgba(255,255,255,.08); padding: 1px 6px; border-radius: 999px; }
+#conts button.on { background: rgba(255,217,102,.18); color: var(--gold); }
+#conts button.on span { color: var(--gold); }
+#panel { top: 122px; max-height: calc(100vh - 150px); }
+#legend { top: 122px; max-height: calc(100vh - 280px); }
+/* attack target list */
+.tlist { display: flex; flex-direction: column; gap: 4px; margin-top: 8px; max-height: 220px; overflow: auto; }
+.tlist button { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 7px 10px; text-align: left; font-weight: 600; font-size: 13px; }
+.tlist i { font-style: normal; font-size: 11px; color: var(--accent); margin-left: 4px; }
+@media (max-width: 760px) { #conts { top: 52px; } #panel { top: auto; } }
+#legend details.rd summary { cursor: pointer; list-style: none; }
+#legend details.rd summary::-webkit-details-marker { display: none; }
+#legend details.rd summary h4::after { content: " ▸"; } #legend details.rd[open] summary h4::after { content: " ▾"; }

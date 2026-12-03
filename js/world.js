@@ -1,6 +1,17 @@
 // Loads data/world.json and shapes it for the rules and the 3D board.
 const REGION_COLORS = ["#6d8f5a", "#8a6a4a", "#5d7f8f", "#8f7a50", "#6a6f9a", "#7a8f6a", "#9a6a6a", "#5f8f80"];
 
+const CONTINENTS = {
+  na: { name: "North America", regions: ["North America", "Central America", "Caribbean"], box: { x0: -50, x1: -14, z0: -28, z1: 1 } },
+  sa: { name: "South America", regions: ["South America"] },
+  eu: { name: "Europe", regions: ["Western Europe", "Northern Europe", "Southern Europe", "Central Europe", "Eastern Europe", "Balkans"],
+        box: { x0: -8, x1: 19, z0: -26, z1: -11 } }, // hand-framed: Russia is in Europe's region but reaches the Pacific
+  af: { name: "Africa", regions: ["Northern Africa", "Western Africa", "Middle Africa", "Eastern Africa", "Southern Africa"] },
+  me: { name: "Middle East", regions: ["Western Asia", "Central Asia"] },
+  as: { name: "Asia", regions: ["Southern Asia", "Eastern Asia", "South-Eastern Asia"] },
+  oc: { name: "Oceania", regions: ["Oceania"], box: { x0: 34, x1: 62, z0: -4, z1: 22 } }, // small Pacific nations spread far; frame Australia + nearby
+};
+
 export async function loadWorld(url = "data/world.json") {
   const data = await (await fetch(url)).json();
   const territories = data.countries.map((c, i) => ({
@@ -10,8 +21,19 @@ export async function loadWorld(url = "data/world.json") {
   // which neighbors are reached by sea (used by events that close sea routes)
   territories.forEach(T => T.sea = new Set());
   data.sea.forEach(([a, b]) => { territories[a].sea.add(b); territories[b].sea.add(a); });
+  // continents for the camera (groups of game regions)
+  const regionCont = {};
+  Object.entries(CONTINENTS).forEach(([c, def]) => def.regions.forEach(r => regionCont[r] = c));
+  const continents = Object.entries(CONTINENTS).map(([key, def]) => {
+    const ts = territories.filter(T => regionCont[data.regions[T.region].name] === key).map(T => T.id);
+    // frame the continent around its countries' centers (Russia's huge size would stretch Europe)
+    const xs = ts.map(t => territories[t].label[0]), zs = ts.map(t => territories[t].label[1]);
+    const box = { x0: Math.min(...xs) - 3, x1: Math.max(...xs) + 3, z0: Math.min(...zs) - 3, z1: Math.max(...zs) + 3 };
+    return { key, name: def.name, territories: ts, box: def.box || box };
+  });
+  territories.forEach(T => T.continent = continents.findIndex(c => c.territories.includes(T.id)));
   return {
-    territories, regions: data.regions, seaLinks: data.sea, other: data.other, cities: data.cities, source: data.source,
+    territories, continents, regions: data.regions, seaLinks: data.sea, other: data.other, cities: data.cities, source: data.source,
     regionColor: r => REGION_COLORS[r % REGION_COLORS.length],
   };
 }

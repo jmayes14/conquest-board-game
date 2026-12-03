@@ -19,6 +19,8 @@ let moveN = 1;         // slider value
 let battle = null;     // last dice roll
 let busy = false, cpuRunning = false;
 let eventMode = "normal"; // world events: off / normal / chaos
+let view = -1;             // which continent the camera shows (-1 = whole world)
+let turnShown = "";
 
 /* ---------- start screen ---------- */
 const seats = [
@@ -52,7 +54,8 @@ $("startBtn").onclick = () => {
   evShownFor = null; $("eventCard").hidden = true;
   sel = tgt = battle = null; amount = 1;
   $("start").hidden = true; $("win").hidden = true;
-  ["hud", "panel", "legend", "log"].forEach(id => $(id).hidden = false);
+  ["hud", "panel", "legend", "log", "conts"].forEach(id => $(id).hidden = false);
+  view = -1; turnShown = "";
   refresh(); maybeCpu();
 };
 $("againBtn").onclick = () => { $("win").hidden = true; $("start").hidden = false; };
@@ -102,7 +105,10 @@ function refresh() {
     const i = order.indexOf(li.dataset.p), c = order.indexOf(cur);
     li.className = i === c ? "on" : i < c ? "done" : "";
   });
-  drawPanel(); drawLegend(); drawLog();
+  drawPanel(); drawLegend(); drawLog(); drawConts();
+  // a person's turn starts: fly to the continent where most of their armies are
+  const k = S.round + ":" + S.turn;
+  if (S.phase === "reinforce" && me().type === "human" && turnShown !== k) { turnShown = k; viewContinent(homeContinent(S.turn)); }
   if (S.phase === "event") showEvent(); else $("eventCard").hidden = true;
   if (S.phase === "over") {
     $("winText").textContent = P(S.winner).name + " wins!";
@@ -125,6 +131,12 @@ function battleHTML() {
       <div class="col"><small>ATTACKER</small><div class="row">${battle.ad.map((v, i) => dieHTML(v, "att", !aLost[i] ? false : true)).join("")}</div></div>
       <div class="col"><small>DEFENDER</small><div class="row">${battle.dd.map((v, i) => dieHTML(v, "def", dLost[i])).join("")}</div></div>
     </div><div class="result">${res}</div>`;
+}
+function targetList(from) {
+  const ts = G.attackTargets(S, map, from).sort((a, b) => S.armies[a] - S.armies[b]);
+  return `<div class="tlist">${ts.map(t => `<button data-t="${t}" title="${T[t].continent !== T[from].continent ? "On another continent: the camera will fly there" : ""}">
+    <span>${T[t].flag} ${T[t].name}${T[t].continent !== T[from].continent ? ` <i>✈ ${map.continents[T[t].continent].name}</i>` : ""}</span>
+    <b style="color:${P(S.owner[t]).color}">${S.armies[t]}</b></button>`).join("")}</div>`;
 }
 function vsHTML(a, b) {
   return `<div class="vs"><div class="side"><small>${T[a].name}</small><b style="color:${P(S.owner[a]).color}">${S.armies[a]}</b></div>
@@ -155,7 +167,7 @@ function drawPanelBody() {
   } else if (S.phase === "attack") {
     let body;
     if (sel == null) body = `<p>Click one of your glowing countries to attack <b>from</b>. It needs at least 2 armies.</p>`;
-    else if (tgt == null) body = `<p>Attacking from ${tname(sel)}. Now click a glowing <b>enemy</b> country next to it.</p>`;
+    else if (tgt == null) body = `<p>Attacking from ${tname(sel)} (${S.armies[sel]} armies). Click a glowing enemy country, or pick one here:</p>` + targetList(sel);
     else body = vsHTML(sel, tgt) + `<div class="btns"><button class="danger" data-act="roll" ${S.armies[sel] < 2 ? "disabled" : ""}>Roll dice</button>
         <button data-act="blitz" ${S.armies[sel] < 2 ? "disabled" : ""} title="Keep rolling until you win or run out">Keep rolling</button></div>`;
     el.innerHTML = `<h3>Attack</h3>${body}${battleHTML()}<div class="btns"><button class="primary" data-act="endAttack">Done attacking →</button></div>`;
@@ -189,15 +201,39 @@ function drawLegend() {
   const total = S.players.map((_, i) => S.armies.reduce((s, a, t) => s + (S.owner[t] === i ? a : 0), 0));
   $("legend").innerHTML = `<h4>PLAYERS · COUNTRIES · ARMIES</h4>` + S.players.map((p, i) =>
     `<div class="pl ${p.alive ? "" : "out"}"><span class="dot" style="background:${p.color};color:${p.color};width:10px;height:10px"></span>${p.name}<span>${counts[i]} · ${total[i]}</span></div>`).join("") +
-    `<h4 class="rh">REGIONS · ${me().name.toUpperCase()} HAS · BONUS</h4><div class="regions">` + map.regions.map(is => {
+    `<details class="rd" ${regionsOpen ? "open" : ""}><summary><h4 class="rh">REGION BONUSES</h4></summary><div class="regions">` + map.regions.map(is => {
     const o = G.regionOwner(S, map, is.id), have = is.territories.filter(t => S.owner[t] === S.turn).length;
     return `<div class="is"><span>${o >= 0 ? `<span class="dot" style="background:${P(o).color};color:${P(o).color};width:9px;height:9px"></span> ` : ""}${is.name}</span><span class="cnt">${have}/${is.territories.length}</span><span class="bonus">+${is.bonus}</span></div>`;
-  }).join("") + `</div>`;
+  }).join("") + `</div></details>`;
 }
+let regionsOpen = false;
+$("legend").addEventListener("toggle", e => { if (e.target.classList.contains("rd")) regionsOpen = e.target.open; }, true);
 function drawLog() {
   $("log").innerHTML = `<h4>WAR LOG</h4>` + S.log.slice(-3).reverse().map(l =>
     `<div>${l.p >= 0 ? `<span class="dot" style="background:${P(l.p).color}"></span>${P(l.p).name} ` : ""}${l.msg}</div>`).join("");
 }
+
+/* ---------- continents: the camera shows one at a time ---------- */
+function homeContinent(p) {
+  const sum = map.continents.map(c => c.territories.reduce((s, t) => s + (S.owner[t] === p ? S.armies[t] : 0), 0));
+  return sum.indexOf(Math.max(...sum));
+}
+function viewContinent(i) {
+  view = i;
+  if (i < 0) board.showWorld(); else board.flyTo(map.continents[i].box);
+  board.focusSet = i < 0 ? null : new Set(map.continents[i].territories);
+  drawConts();
+}
+function drawConts() {
+  const mineIn = c => S ? c.territories.filter(t => S.owner[t] === S.turn).length : 0;
+  $("conts").innerHTML = `<button data-c="-1" class="${view === -1 ? "on" : ""}">🌍 World</button>` +
+    map.continents.map((c, i) => `<button data-c="${i}" class="${view === i ? "on" : ""}">${c.name}${S ? ` <span>${mineIn(c)}</span>` : ""}</button>`).join("");
+}
+$("conts").addEventListener("click", e => { const b = e.target.closest("button[data-c]"); if (b) viewContinent(+b.dataset.c); });
+document.addEventListener("keydown", e => { // number keys 0-7 jump between continents
+  if (e.target.tagName === "INPUT" || !S) return;
+  const n = "01234567".indexOf(e.key); if (n >= 0) viewContinent(n - 1);
+});
 
 /* ---------- player input ---------- */
 board.onHover = (t, e) => {
@@ -262,6 +298,11 @@ $("panel").addEventListener("input", e => {
 });
 $("panel").addEventListener("click", async e => {
   const b = e.target.closest("button"); if (!b || busy || !isHuman()) return;
+  if (b.dataset.t != null) { // picked a target from the list
+    tgt = +b.dataset.t; battle = null;
+    if (T[tgt].continent !== view) { board.showCountries([sel, tgt]); view = T[tgt].continent; board.focusSet = new Set(map.continents[view].territories); }
+    return refresh();
+  }
   if (b.dataset.amt) { amount = b.dataset.amt === "all" ? "all" : +b.dataset.amt; return refresh(); }
   switch (b.dataset.act) {
     case "roll": return doAttack(false);
@@ -319,6 +360,7 @@ $("eventCard").addEventListener("click", e => {
 });
 
 /* ---------- computer players ---------- */
+const allCpuQuick = () => speed >= 4; // at top speed, keep the camera still
 function maybeCpu() { if (S && S.phase !== "over" && S.phase !== "event" && me().type === "cpu") runCpu(); }
 async function runCpu() {
   if (cpuRunning) return; cpuRunning = true;
@@ -327,6 +369,8 @@ async function runCpu() {
   while (S.phase !== "over" && S.phase !== "event" && me().type === "cpu") {
     const a = aiAction(S, map); if (!a) break;
     let wait = 450;
+    const where = a.t ?? a.to;
+    if (where != null && T[where].continent !== view && !allCpuQuick()) viewContinent(T[where].continent);
     if (a.type === "place") { G.place(S, map, a.t, a.n); board.flash(a.t, "#ffffff"); wait = 650; }
     else if (a.type === "attack") {
       sel = a.from; tgt = a.to;
