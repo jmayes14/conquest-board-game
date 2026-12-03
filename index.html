@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Archipelago — prototype</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600;800&family=Inter:wght@400;600;800&display=swap">
+<link rel="stylesheet" href="css/style.css">
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+} }
+</script>
+</head>
+<body>
+<div id="board"></div>
+
+<header id="hud" hidden>
+  <div class="turn"><span class="dot" id="turnDot"></span><b id="who"></b><span id="round"></span></div>
+  <ol class="steps">
+    <li data-p="reinforce"><b>1</b> Reinforce</li>
+    <li data-p="attack"><b>2</b> Attack</li>
+    <li data-p="fortify"><b>3</b> Move</li>
+  </ol>
+  <button class="ghost" id="helpBtn">How to play</button>
+</header>
+
+<aside id="panel" class="glass" hidden></aside>
+<aside id="legend" class="glass" hidden></aside>
+<div id="log" class="glass" hidden></div>
+<div id="tip" hidden></div>
+<div id="toast" hidden></div>
+
+<!-- Start screen -->
+<div id="start" class="modal">
+  <div class="card">
+    <p class="kicker">WORKING TITLE</p>
+    <h1>Archipelago</h1>
+    <p class="sub">A 3D strategy game of islands, armies and dice.</p>
+    <div id="seats"></div>
+    <div class="row">
+      <button class="primary" id="startBtn">Start game</button>
+      <button class="ghost" data-open="help">How to play</button>
+    </div>
+    <p class="fine">Prototype · 1 screen, pass-and-play. Online multiplayer comes later.</p>
+  </div>
+</div>
+
+<!-- How to play -->
+<div id="help" class="modal" hidden>
+  <div class="card help">
+    <button class="x" data-close>✕</button>
+    <h2>How to play</h2>
+    <p><b>Goal:</b> take over every territory on the map. Each colored area is a territory, and the number above its piece is how many armies are there.</p>
+    <ol>
+      <li><b>Reinforce.</b> You get new armies at the start of your turn: at least 3, more if you own lots of land, plus a <b>bonus</b> for owning a whole island (shown next to each island's name). Click your territories to place them.</li>
+      <li><b>Attack</b> (as much as you want). Click one of your territories with 2+ armies, then a neighboring enemy. You roll up to 3 dice and the defender rolls up to 2. The highest dice are compared, then the second-highest. Higher number wins, and <b>ties go to the defender</b>. Each loss removes 1 army. Get an enemy territory down to 0 and you capture it, then move armies in.</li>
+      <li><b>Move</b> (once). Shift armies from one of your territories to another one connected through your own land. This ends your turn.</li>
+    </ol>
+    <p><b>Neighbors:</b> territories that touch, plus ones joined by a dashed <b>sea route</b> over the water.</p>
+    <p><b>Tips:</b> attack with more armies than the defender has. Hold whole islands for the bonus. Pile armies on your borders, not deep inside your land.</p>
+    <p class="fine">Camera: drag to spin, scroll or pinch to zoom, right-drag to slide.</p>
+  </div>
+</div>
+
+<div id="win" class="modal" hidden><div class="card"><h1 id="winText"></h1><p class="sub" id="winSub"></p><button class="primary" id="againBtn">Play again</button></div></div>
+
+<script type="module" src="js/main.js"></script>
+</body>
+</html>
