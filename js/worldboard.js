@@ -375,25 +375,35 @@ export class WorldBoard {
 
   // Badges sit over each country. In crowded places (Europe, the Middle East, the Caribbean...)
   // they're pushed apart so none overlap, and a thin line points back to the country.
-  layoutBadges() {
-    const T = this.map.territories, n = T.length;
-    const P = T.map(t => [...t.label]), DX = 1.8, DZ = 0.98; // badge footprint in map units at continent zoom
-    for (let it = 0; it < 400; it++) {
-      for (let a = 0; a < n; a++) for (let b = a + 1; b < n; b++) {
+  // Spread out the badges in `set` so none overlap at the current zoom. Badges keep the same
+  // size on screen, so how much map they cover depends on how far away the camera is.
+  layoutBadges(set, camDist) {
+    const T = this.map.territories, ids = [...set];
+    const DX = 0.054 * camDist * 1.12, DZ = 0.022 * camDist * 1.35; // badge footprint on the map (+ a little gap)
+    const P = ids.map(i => [...T[i].label]);
+    for (let it = 0; it < 350; it++) {
+      let moved = false;
+      for (let a = 0; a < P.length; a++) for (let b = a + 1; b < P.length; b++) {
         const dx = P[b][0] - P[a][0], dz = P[b][1] - P[a][1];
-        const ex = Math.abs(dx) / DX, ez = Math.abs(dz) / DZ;
-        if (ex >= 1 || ez >= 1) continue;
-        // overlapping: push apart along the easier direction
-        if (1 - ex < 1 - ez) { const push = (DX - Math.abs(dx)) / 2 * Math.sign(dx || (a % 2 ? 1 : -1)); P[a][0] -= push * 0.5; P[b][0] += push * 0.5; }
-        else { const push = (DZ - Math.abs(dz)) / 2 * Math.sign(dz || (b % 2 ? 1 : -1)); P[a][1] -= push * 0.5; P[b][1] += push * 0.5; }
+        const ox = DX - Math.abs(dx), oz = DZ - Math.abs(dz);
+        if (ox <= 0 || oz <= 0) continue;
+        moved = true;
+        // push apart along whichever direction needs the smaller move
+        if (ox / DX < oz / DZ) { const p = ox / 2 * Math.sign(dx || (a % 2 ? 1 : -1)); P[a][0] -= p * 0.6; P[b][0] += p * 0.6; }
+        else { const p = oz / 2 * Math.sign(dz || (b % 2 ? 1 : -1)); P[a][1] -= p * 0.6; P[b][1] += p * 0.6; }
       }
-      for (let a = 0; a < n; a++) { P[a][0] += (T[a].label[0] - P[a][0]) * 0.03; P[a][1] += (T[a].label[1] - P[a][1]) * 0.03; }
+      const pull = moved ? 0.02 : 0.06; // gently pull each badge back toward its own country
+      P.forEach((q, k) => { q[0] += (T[ids[k]].label[0] - q[0]) * pull; q[1] += (T[ids[k]].label[1] - q[1]) * pull; });
     }
-    return P;
+    this.badgeGoal = T.map(t => [...t.label]);
+    ids.forEach((id, k) => this.badgeGoal[id] = P[k]);
+    this.layoutDist = camDist; this.layoutKey = this.focusSet;
   }
 
   buildLabels() {
-    this.badgeXZ = this.layoutBadges();
+    this.badgeGoal = this.map.territories.map(t => [...t.label]);
+    this.badgeXZ = this.map.territories.map(t => [...t.label]);
+    this.layoutDist = 0;
     this.labels = this.map.territories.map((T, i) => {
       const cv = document.createElement("canvas"); cv.width = 176; cv.height = 72;
       const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace;
@@ -401,8 +411,7 @@ export class WorldBoard {
       sp.scale.set(0.054, 0.022, 1); sp.renderOrder = 10; sp.position.set(this.badgeXZ[i][0], 1, this.badgeXZ[i][1]); sp.visible = false;
       sp.userData.t = i;
       this.scene.add(sp);
-      const off = Math.hypot(this.badgeXZ[i][0] - T.label[0], this.badgeXZ[i][1] - T.label[1]);
-      return { sp, cv, tex, n: null, color: null, moved: off > 0.45 };
+      return { sp, cv, tex, n: null, color: null, moved: false };
     });
     // pointer lines from moved badges back to their country
     const g = new THREE.BufferGeometry();
@@ -574,6 +583,16 @@ export class WorldBoard {
       if (s >= 1) { this.countries[i].top.userData.ink.uInkR.value = 1e4; this.inks.delete(i); }
     });
 
+    // badges: re-spread them when the camera settles at a new zoom or continent
+    {
+      const cd = this.camera.position.distanceTo(this.controls.target);
+      if (!this.fly && this.S && (this.layoutKey !== this.focusSet || Math.abs(cd - this.layoutDist) / (this.layoutDist || 1) > 0.12)) {
+        const set = this.focusSet ? [...this.focusSet] : this.map.territories.filter(T => T.size / cd > 0.045).map(T => T.id);
+        this.layoutBadges(set, cd);
+      }
+      this.badgeXZ.forEach((b, i) => { const g = this.badgeGoal[i]; b[0] += (g[0] - b[0]) * 0.15; b[1] += (g[1] - b[1]) * 0.15; });
+    }
+
     // country colors, heights, labels
     const { selected, targets, sources } = this.hl;
     const pulse = 0.5 + 0.5 * Math.sin(time * 5);
@@ -612,6 +631,8 @@ export class WorldBoard {
         chipI++;
       }
       const L = this.labels[i];
+      L.sp.position.x = this.badgeXZ[i][0]; L.sp.position.z = this.badgeXZ[i][1];
+      L.moved = Math.hypot(this.badgeXZ[i][0] - T.label[0], this.badgeXZ[i][1] - T.label[1]) > 0.012 * camDist;
       L.sp.position.y = L.moved ? C.h + 0.6 : C.h + ch * K.n * 1.06 + 0.35;
       // every country on the continent you're viewing shows its badge; elsewhere only big ones
       const inView = this.focusSet && this.focusSet.has(i);
