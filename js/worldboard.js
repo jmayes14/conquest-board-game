@@ -3,6 +3,7 @@
 import * as THREE from "three";
 import { MapControls } from "three/addons/controls/MapControls.js";
 import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
+import { active } from "./events.js";
 
 const WHITE = new THREE.Color(1, 1, 1);
 const BASE_H = 0.3;
@@ -64,7 +65,7 @@ export class WorldBoard {
     scene.add(sun);
 
     this.buildTable(); this.buildOcean(); this.buildOtherLands(); this.buildCountries();
-    this.buildSeaLinks(); this.buildTokens(); this.buildCityLights(); this.buildLabels(); this.buildSparks();
+    this.buildSeaLinks(); this.buildRings(); this.buildTokens(); this.buildCityLights(); this.buildLabels(); this.buildSparks();
 
     this.ray = new THREE.Raycaster(); this.ptr = new THREE.Vector2();
     const dom = r.domElement;
@@ -237,7 +238,9 @@ export class WorldBoard {
   }
 
   buildSeaLinks() {
-    const mat = new THREE.LineDashedMaterial({ color: 0xcfe9ff, dashSize: 0.35, gapSize: 0.28, transparent: true, opacity: 0.45 });
+    this.linkLines = [];
+    this.linkMat = null; this.closedMat = new THREE.LineDashedMaterial({ color: 0xff4d4d, dashSize: 0.3, gapSize: 0.22, transparent: true, opacity: 0.9 });
+    const mat = this.linkMat = new THREE.LineDashedMaterial({ color: 0xcfe9ff, dashSize: 0.35, gapSize: 0.28, transparent: true, opacity: 0.45 });
     this.map.seaLinks.forEach(([a, b, d]) => {
       if (d < 0.45) return;
       const A = this.map.territories[a], B = this.map.territories[b];
@@ -246,6 +249,7 @@ export class WorldBoard {
         const mid = p.clone().add(q).multiplyScalar(0.5); mid.y = 0.6 + p.distanceTo(q) * 0.12;
         const line = new THREE.Line(new THREE.BufferGeometry().setFromPoints(new THREE.QuadraticBezierCurve3(p, mid, q).getPoints(40)), mat);
         line.computeLineDistances(); this.scene.add(line);
+        this.linkLines.push({ line, a, b });
       };
       if (Math.abs(pa.x - pb.x) < 60) return arc(pa, pb);
       const [w, e] = pa.x < pb.x ? [pa, pb] : [pb, pa], z = (pa.z + pb.z) / 2;
@@ -324,9 +328,44 @@ export class WorldBoard {
     L.tex.needsUpdate = true;
   }
 
+  /* ---------- event effects ---------- */
+  buildRings() { this.rings = []; }
+  ring(t, color, size = 12) { // a wave rolling out across the sea from a country
+    const [x, z] = this.map.territories[t].label;
+    const m = new THREE.Mesh(new THREE.RingGeometry(0.85, 1, 64), new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.9, depthWrite: false, side: THREE.DoubleSide }));
+    m.rotation.x = -Math.PI / 2; m.position.set(x, 0.35, z); m.renderOrder = 7;
+    this.scene.add(m);
+    this.rings.push({ m, t0: performance.now(), size });
+  }
+  shake(t) { this.countries[t].shake = performance.now(); }
+  eventFx(ev) {
+    const color = { drought: "#c88b3a", tsunami: "#7fd6ff", earthquake: "#ff9a5a", hurricane: "#b8c7d9", pandemic: "#8be07a", volcano: "#ff5a2a",
+      rebellion: "#ff5a5a", harvest: "#ffd966", borderWar: "#ff4040", oil: "#ffd966", protests: "#ff9a5a" }[ev.id] || "#ffffff";
+    (ev.territories || []).forEach((t, i) => setTimeout(() => this.flash(t, color, 1600), i * 40));
+    const c = ev.epicenter ?? (ev.territories || [])[0];
+    if (c != null) {
+      this.focus(c);
+      if (["tsunami", "earthquake", "volcano", "pandemic"].includes(ev.id)) {
+        [0, 450, 900].forEach(d => setTimeout(() => this.ring(c, color, ev.id === "tsunami" ? 22 : 10), d));
+      }
+      if (["earthquake", "volcano", "borderWar"].includes(ev.id)) (ev.territories || [c]).forEach(t => this.shake(t));
+    }
+  }
+
   /* ---------- called by the game ---------- */
   update(S) {
     this.S = S;
+    // lasting event effects: dusty drought regions, red closed sea routes
+    this.tint = new Map();
+    if (S) {
+      active(S, "noBonus").forEach(e => this.map.regions[e.region].territories.forEach(t => this.tint.set(t, new THREE.Color("#b07a35"))));
+      const closed = active(S, "seaClosed");
+      this.linkLines.forEach(L => {
+        const A = this.map.territories[L.a], B = this.map.territories[L.b];
+        const shut = closed.some(e => e.t === L.a || e.t === L.b || (e.region != null && (e.region === A.region || e.region === B.region)));
+        L.line.material = shut ? this.closedMat : this.linkMat;
+      });
+    }
     this.map.territories.forEach(T => {
       const C = this.countries[T.id], L = this.labels[T.id], K = this.stacks[T.id];
       const col = S ? S.players[S.owner[T.id]].color : this.map.regionColor(T.region);
@@ -362,7 +401,7 @@ export class WorldBoard {
     this.selLine.visible = true;
   }
 
-  flash(t, color) { this.flashes.set(t, { c: new THREE.Color(color), t0: performance.now() }); }
+  flash(t, color, ms = 700) { this.flashes.set(t, { c: new THREE.Color(color), t0: performance.now(), ms }); }
   focus(t) { const [x, z] = this.map.territories[t].label; this.focusTo = new THREE.Vector3(x, 0, z); }
 
   pick(e) {
@@ -434,11 +473,14 @@ export class WorldBoard {
       else if (targets.has(i)) c.lerp(WHITE, 0.1 + 0.32 * pulse);
       else if (sources.has(i)) c.lerp(WHITE, 0.05 + 0.12 * pulse);
       const f = this.flashes.get(i);
-      if (f) { const k = 1 - (now - f.t0) / 700; if (k <= 0) this.flashes.delete(i); else c.lerp(f.c, k * 0.85); }
+      if (f) { const k = 1 - (now - f.t0) / f.ms; if (k <= 0) this.flashes.delete(i); else c.lerp(f.c, Math.min(1, k * 1.5) * 0.85); }
+      const tint = this.tint && this.tint.get(i);
+      if (tint) c.lerp(tint, 0.38 + 0.08 * Math.sin(time * 1.5));
       if (i === this.hover) c.lerp(WHITE, 0.15);
       C.top.color.copy(c);
       C.h += (C.goal + (i === selected ? 0.15 : 0) - C.h) * 0.12;
       C.mesh.scale.y = C.h;
+      if (C.shake) { const k = 1 - (now - C.shake) / 1200; if (k <= 0) { C.shake = 0; C.mesh.position.x = 0; } else C.mesh.position.x = Math.sin(now * 0.07) * 0.18 * k; }
 
       // chip stack
       const K = this.stacks[i], T = this.map.territories[i];
@@ -474,6 +516,14 @@ export class WorldBoard {
     });
     this.lights.geometry.attributes.position.needsUpdate = true;
     this.lights.geometry.attributes.color.needsUpdate = true;
+
+    // event rings
+    this.rings = this.rings.filter(R => {
+      const k = (now - R.t0) / 2600;
+      if (k >= 1) { this.scene.remove(R.m); R.m.geometry.dispose(); R.m.material.dispose(); return false; }
+      R.m.scale.setScalar(0.5 + R.size * k); R.m.material.opacity = 0.85 * (1 - k);
+      return true;
+    });
 
     // sparks
     const S = this.spark, sc2 = this.sparkPts.geometry.attributes.color.array;

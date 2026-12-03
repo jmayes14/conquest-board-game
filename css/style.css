@@ -114,3 +114,26 @@ input[type=range] { width: 100%; accent-color: #ffd966; margin-top: 10px; }
   #legend, #log { display: none; }
   .card h1 { font-size: 34px; }
 }
+
+/* world events */
+#evMode { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 12px; padding: 8px 10px; border-radius: 12px; background: rgba(255,255,255,.04); border: 1px solid var(--line); font-weight: 600; font-size: 14px; }
+#evMode .seg { margin: 0; } #evMode .seg button { padding: 5px 10px; font-size: 12.5px; }
+#eventCard { position: fixed; left: 50%; bottom: 22px; transform: translateX(-50%); width: min(520px, calc(100vw - 32px)); padding: 18px 20px; z-index: 6;
+  border-color: rgba(255,120,90,.45); box-shadow: 0 0 0 1px rgba(255,120,90,.15), 0 18px 60px rgba(0,0,0,.6); animation: evIn .5s cubic-bezier(.2,.9,.3,1.2); }
+#eventCard.good { border-color: rgba(255,217,102,.5); }
+@keyframes evIn { from { transform: translate(-50%, 30px) scale(.92); opacity: 0; } to { transform: translateX(-50%); opacity: 1; } }
+#eventCard .ev-top { display: flex; align-items: center; gap: 14px; }
+#eventCard .ev-icon { font-size: 40px; line-height: 1; filter: drop-shadow(0 4px 10px rgba(0,0,0,.5)); }
+#eventCard h2 { margin: 2px 0 0; font-family: Cinzel, serif; font-size: 24px; }
+#eventCard p { color: #d3e0ea; margin: 10px 0; }
+#eventCard .ask { font-weight: 700; color: var(--text); }
+#eventCard .outcome { padding: 10px 12px; border-radius: 10px; background: rgba(255,217,102,.1); color: #ffe9a8; }
+#eventCard .opts { display: grid; gap: 8px; }
+#eventCard .opts button { text-align: left; display: flex; flex-direction: column; gap: 2px; }
+#eventCard .opts small { color: var(--muted); font-weight: 500; }
+#eventCard > button.primary { width: 100%; }
+.news { margin-top: 14px; padding-top: 10px; border-top: 1px solid var(--line); }
+.news h4 { margin: 0 0 6px; font-size: 11px; letter-spacing: .12em; color: #ff9a7a; }
+.news div { font-size: 12.5px; color: #d3e0ea; padding: 3px 0; display: flex; justify-content: space-between; gap: 8px; }
+.news div span { color: var(--muted); white-space: nowrap; }
+@media (max-width: 760px) { #eventCard { bottom: auto; top: 60px; } }

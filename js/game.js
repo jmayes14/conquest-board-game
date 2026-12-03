@@ -1,6 +1,8 @@
 // Game rules. The whole game lives in one plain object (state), so it can be
 // saved, or sent to other players' screens when we add online multiplayer.
 
+import { scheduleNext, startEvent, active } from "./events.js";
+
 export const COLORS = ["#e5484d", "#3e8ef7", "#f5b93a", "#30c48d"];
 
 export function shuffle(a) {
@@ -11,12 +13,14 @@ const rollDie = () => 1 + Math.floor(Math.random() * 6);
 const owned = (S, p) => S.owner.map((o, t) => o === p ? t : -1).filter(t => t >= 0);
 const log = (S, p, msg) => { S.log.push({ p, msg }); if (S.log.length > 60) S.log.shift(); };
 
-export function newGame(map, players) {
+export function newGame(map, players, opts = {}) {
   const n = map.territories.length, P = players.length;
   const owner = Array(n), armies = Array(n).fill(1);
   shuffle([...Array(n).keys()]).forEach((t, i) => owner[t] = i % P);
   const S = { players: players.map((p, i) => ({ ...p, color: COLORS[i], alive: true })), owner, armies,
-    turn: 0, round: 1, phase: "reinforce", reinforcements: 0, pending: null, winner: null, log: [] };
+    turn: 0, round: 1, phase: "reinforce", reinforcements: 0, pending: null, winner: null, log: [],
+    eventMode: opts.events || "normal", effects: [], event: null, lastEvent: null, nextEvent: Infinity };
+  scheduleNext(S);
   const start = Math.ceil(n / P) + { 2: 40, 3: 30, 4: 24 }[P]; // one army per country plus extras
   for (let p = 0; p < P; p++) {
     const mine = owned(S, p);
@@ -36,13 +40,22 @@ export function reinforceInfo(S, map, p) {
   const n = owned(S, p).length;
   const base = Math.max(3, Math.floor(n / 3));
   const held = map.regions.filter(is => regionOwner(S, map, is.id) === p);
-  const bonus = held.reduce((s, is) => s + is.bonus, 0);
-  return { base, bonus, regions: held.map(i => i.name), total: base + bonus };
+  // events can switch off a region's bonus, halve everyone's armies, or cost one player
+  const blocked = new Set(active(S, "noBonus").map(e => e.region));
+  const paying = held.filter(r => !blocked.has(r.id));
+  const bonus = paying.reduce((s, is) => s + is.bonus, 0);
+  let total = base + bonus;
+  const halved = active(S, "recession").length > 0;
+  if (halved) total = Math.ceil(total / 2);
+  const penalty = active(S, "reinfPenalty").filter(e => e.p === p).reduce((s, e) => s + e.amount, 0);
+  total = Math.max(1, total - penalty);
+  return { base, bonus, regions: paying.map(i => i.name), blocked: held.filter(r => blocked.has(r.id)).map(r => r.name), halved, penalty, total };
 }
 
 function beginTurn(S, map) {
   S.phase = "reinforce";
   S.reinforcements = reinforceInfo(S, map, S.turn).total;
+  S.effects = S.effects.filter(e => !(e.type === "reinfPenalty" && e.p === S.turn)); // used up
   S.pending = null;
   log(S, S.turn, `gets ${S.reinforcements} new armies.`);
 }
@@ -56,10 +69,18 @@ export function place(S, map, t, n) {
 }
 
 export const enemyNeighbors = (S, map, t) => map.territories[t].adj.filter(a => S.owner[a] !== S.owner[t]);
-export const canAttackFrom = (S, map, t) => S.owner[t] === S.turn && S.armies[t] >= 2 && enemyNeighbors(S, map, t).length > 0;
+// is the route from a to b closed by an event (ceasefire, tsunami, ash cloud)?
+export function routeBlocked(S, map, a, b) {
+  if (active(S, "ceasefire").length) return "ceasefire";
+  if (!map.territories[a].sea || !map.territories[a].sea.has(b)) return null;
+  const A = map.territories[a], B = map.territories[b];
+  return active(S, "seaClosed").some(e => e.t === a || e.t === b || (e.region != null && (e.region === A.region || e.region === B.region))) ? "sea" : null;
+}
+export const attackTargets = (S, map, t) => enemyNeighbors(S, map, t).filter(b => !routeBlocked(S, map, t, b));
+export const canAttackFrom = (S, map, t) => S.owner[t] === S.turn && S.armies[t] >= 2 && attackTargets(S, map, t).length > 0;
 
 export function attack(S, map, from, to) {
-  if (S.phase !== "attack" || !canAttackFrom(S, map, from) || S.owner[to] === S.turn || !map.territories[from].adj.includes(to)) return null;
+  if (S.phase !== "attack" || !canAttackFrom(S, map, from) || S.owner[to] === S.turn || !map.territories[from].adj.includes(to) || routeBlocked(S, map, from, to)) return null;
   const defender = S.owner[to];
   const a = Math.min(3, S.armies[from] - 1), d = Math.min(2, S.armies[to]);
   const ad = Array.from({ length: a }, rollDie).sort((x, y) => y - x);
@@ -121,5 +142,18 @@ export function endTurn(S, map) {
   let next = S.turn;
   do { next = (next + 1) % P; if (next === 0) S.round++; } while (!S.players[next].alive);
   S.turn = next;
+  // a new round: maybe a world event happens first
+  if (next === firstAlive(S) && S.round >= S.nextEvent && startEvent(S, map)) { S.phase = "event"; return; }
   beginTurn(S, map);
+}
+const firstAlive = S => S.players.findIndex(p => p.alive);
+
+// after everyone has seen the event card (and any decision is made)
+export function finishEvent(S, map) {
+  if (S.phase !== "event" || !S.event || !S.event.done) return false;
+  S.effects = S.effects.filter(e => S.round <= e.until);
+  scheduleNext(S);
+  S.event = null;
+  beginTurn(S, map);
+  return true;
 }

@@ -3,6 +3,7 @@ import { loadWorld } from "./world.js";
 import * as G from "./game.js";
 import { WorldBoard } from "./worldboard.js";
 import { aiAction } from "./ai.js";
+import { decideEvent, aiDecide, active } from "./events.js";
 
 const $ = id => document.getElementById(id);
 const map = await loadWorld();
@@ -17,6 +18,7 @@ let amount = 1;        // how many armies a click places
 let moveN = 1;         // slider value
 let battle = null;     // last dice roll
 let busy = false, cpuRunning = false;
+let eventMode = "normal"; // world events: off / normal / chaos
 
 /* ---------- start screen ---------- */
 const seats = [
@@ -36,11 +38,18 @@ $("seats").addEventListener("click", e => {
   const b = e.target.closest("button[data-t]"); if (!b) return;
   seats[+b.dataset.i].type = b.dataset.t; drawSeats();
 });
+function drawEvMode() {
+  $("evMode").innerHTML = `<span>World events</span><div class="seg">${[["off", "Off"], ["normal", "Every few rounds"], ["chaos", "Chaos"]].map(([k, l]) =>
+    `<button data-m="${k}" class="${eventMode === k ? "on" : ""}">${l}</button>`).join("")}</div>`;
+}
+drawEvMode();
+$("evMode").addEventListener("click", e => { const b = e.target.closest("button[data-m]"); if (b) { eventMode = b.dataset.m; drawEvMode(); } });
 $("seats").addEventListener("input", e => { if (e.target.dataset.i) seats[+e.target.dataset.i].name = e.target.value || `Player ${+e.target.dataset.i + 1}`; });
 $("startBtn").onclick = () => {
   const players = seats.filter(s => s.type !== "off");
   if (players.length < 2) return toast("You need at least 2 players.");
-  S = G.newGame(map, players.map(p => ({ name: p.name, type: p.type })));
+  S = G.newGame(map, players.map(p => ({ name: p.name, type: p.type })), { events: eventMode });
+  evShownFor = null; $("eventCard").hidden = true;
   sel = tgt = battle = null; amount = 1;
   $("start").hidden = true; $("win").hidden = true;
   ["hud", "panel", "legend", "log"].forEach(id => $(id).hidden = false);
@@ -69,7 +78,7 @@ function highlights() {
   if (S.phase === "reinforce") return { sources: isHuman() ? new Set(mine) : new Set() };
   if (S.phase === "occupy") return { selected: S.pending.to, targets: new Set([S.pending.from]) };
   if (S.phase === "attack") {
-    if (sel != null) return { selected: sel, targets: tgt != null ? new Set([tgt]) : new Set(G.enemyNeighbors(S, map, sel)) };
+    if (sel != null) return { selected: sel, targets: tgt != null ? new Set([tgt]) : new Set(G.attackTargets(S, map, sel)) };
     return { sources: isHuman() ? new Set(mine.filter(t => G.canAttackFrom(S, map, t))) : new Set() };
   }
   if (S.phase === "fortify") {
@@ -94,6 +103,7 @@ function refresh() {
     li.className = i === c ? "on" : i < c ? "done" : "";
   });
   drawPanel(); drawLegend(); drawLog();
+  if (S.phase === "event") showEvent(); else $("eventCard").hidden = true;
   if (S.phase === "over") {
     $("winText").textContent = P(S.winner).name + " wins!";
     $("winSub").textContent = `Took over the whole world in ${S.round} rounds.`;
@@ -122,7 +132,12 @@ function vsHTML(a, b) {
 }
 
 function drawPanel() {
+  drawPanelBody();
+  $("panel").insertAdjacentHTML("beforeend", newsHTML());
+}
+function drawPanelBody() {
   const el = $("panel");
+  if (S.phase === "event") { el.innerHTML = `<h3>${S.event.icon} World event</h3><p class="hint">Something just happened in the world. Read the card below.</p>`; return; }
   if (S.phase === "over") { el.innerHTML = `<h3>Game over</h3><p>${pname(S.winner)} rules the world.</p>`; return; }
   if (!isHuman()) {
     el.innerHTML = `<h3>${pname(S.turn)} is playing…</h3><p class="hint">Watch the board. Their moves show up in the log.</p>
@@ -133,7 +148,7 @@ function drawPanel() {
     const info = G.reinforceInfo(S, map, S.turn);
     el.innerHTML = `<h3>Place new armies</h3>
       <div class="big">${S.reinforcements}</div>
-      <p class="hint">${info.base} for your land${info.bonus ? ` + ${info.bonus} region bonus (${info.regions.join(", ")})` : ""}</p>
+      <p class="hint">${info.base} for your land${info.bonus ? ` + ${info.bonus} region bonus (${info.regions.join(", ")})` : ""}${info.blocked.length ? ` · no bonus from ${info.blocked.join(", ")} (drought)` : ""}${info.halved ? " · halved this round" : ""}${info.penalty ? ` · −${info.penalty} from an event` : ""}</p>
       <p>Click your glowing countries to add armies. Countries grow taller as they get more armies.</p>
       <p class="hint" style="margin-top:12px">Armies per click:</p>
       <div class="seg">${[1, 3, "all"].map(a => `<button data-amt="${a}" class="${amount === a ? "on" : ""}">${a === "all" ? "All" : "+" + a}</button>`).join("")}</div>`;
@@ -161,6 +176,12 @@ function drawPanel() {
         <div class="btns"><button class="primary" data-act="fortify">Move armies</button></div>`;
     el.innerHTML = `<h3>Move armies</h3>${body}<div class="btns"><button data-act="endTurn">End turn</button></div>`;
   }
+}
+
+function newsHTML() {
+  const fx = S.effects.filter(e => S.round <= e.until && e.label);
+  if (!fx.length) return "";
+  return `<div class="news"><h4>WORLD NEWS</h4>${fx.map(e => `<div>${e.label}<span>${e.type === "reinfPenalty" ? "next turn" : e.until === S.round ? "this round" : "until round " + e.until}</span></div>`).join("")}</div>`;
 }
 
 function drawLegend() {
@@ -200,8 +221,12 @@ board.onClick = t => {
     battle = null;
     if (mine) {
       if (G.canAttackFrom(S, map, t)) { sel = t; tgt = null; }
-      else { sel = tgt = null; toast(S.armies[t] < 2 ? "You need at least 2 armies to attack from there." : "No enemies next to that country."); }
-    } else if (sel != null && T[sel].adj.includes(t)) { tgt = t; }
+      else { sel = tgt = null; toast(active(S, "ceasefire").length ? "🕊️ Ceasefire: nobody can attack this round." : S.armies[t] < 2 ? "You need at least 2 armies to attack from there." : "No enemies you can reach from there."); }
+    } else if (sel != null && T[sel].adj.includes(t)) {
+      const why = G.routeBlocked(S, map, sel, t);
+      if (why) toast(why === "ceasefire" ? "🕊️ Ceasefire: nobody can attack this round." : "🌊 That sea route is closed by a world event.");
+      else tgt = t;
+    }
     else {
       const from = T[t].adj.filter(a => G.canAttackFrom(S, map, a) && S.owner[a] === S.turn).sort((a, b) => S.armies[b] - S.armies[a])[0];
       if (from != null) { sel = from; tgt = t; } else toast("None of your countries next to that one can attack.");
@@ -252,13 +277,54 @@ $("panel").addEventListener("click", async e => {
   refresh(); maybeCpu();
 });
 
+/* ---------- world events ---------- */
+let evShownFor = null, evTimer = null;
+const allCpu = () => S.players.every(p => p.type === "cpu");
+function showEvent() {
+  const ev = S.event; if (!ev) return;
+  const key = S.round + ":" + ev.id;
+  if (evShownFor !== key) { evShownFor = key; board.eventFx(ev); }
+  const who = ev.decider != null ? S.players[ev.decider] : null;
+  let actions = "";
+  if (!ev.done) {
+    if (who.type === "human") actions = `<p class="ask">${pname(ev.decider)}, what do you do?</p><div class="opts">` +
+      ev.options.map(o => `<button data-ev="${o.key}"><b>${o.label}</b><small>${o.desc}</small></button>`).join("") + `</div>`;
+    else {
+      actions = `<p class="ask">${pname(ev.decider)} is deciding…</p>`;
+      clearTimeout(evTimer);
+      evTimer = setTimeout(() => { decideEvent(S, map, aiDecide(S, map)); refresh(); }, 1800 / speed);
+    }
+  } else {
+    actions = (ev.result ? `<p class="outcome">${ev.result}</p>` : "") + `<button class="primary" data-ev="ok">Continue</button>`;
+    if (allCpu()) { clearTimeout(evTimer); evTimer = setTimeout(continueEvent, 4500 / speed); }
+  }
+  const card = $("eventCard");
+  card.className = "glass" + (ev.good ? " good" : "");
+  card.innerHTML = `<div class="ev-top"><div class="ev-icon">${ev.icon}</div><div><p class="kicker">WORLD EVENT · ROUND ${S.round}</p><h2>${ev.title}</h2></div></div>
+    <p>${ev.text}</p>${actions}`;
+  card.hidden = false;
+}
+function continueEvent() {
+  clearTimeout(evTimer);
+  if (!S.event || !S.event.done) return;
+  G.finishEvent(S, map);
+  $("eventCard").hidden = true;
+  refresh(); maybeCpu();
+  if (me().type === "human") toast(`${me().name}, it's your turn!`);
+}
+$("eventCard").addEventListener("click", e => {
+  const b = e.target.closest("button[data-ev]"); if (!b) return;
+  if (b.dataset.ev === "ok") return continueEvent();
+  decideEvent(S, map, b.dataset.ev); refresh();
+});
+
 /* ---------- computer players ---------- */
-function maybeCpu() { if (S && S.phase !== "over" && me().type === "cpu") runCpu(); }
+function maybeCpu() { if (S && S.phase !== "over" && S.phase !== "event" && me().type === "cpu") runCpu(); }
 async function runCpu() {
   if (cpuRunning) return; cpuRunning = true;
   sel = tgt = battle = null; refresh();
   await sleep(700);
-  while (S.phase !== "over" && me().type === "cpu") {
+  while (S.phase !== "over" && S.phase !== "event" && me().type === "cpu") {
     const a = aiAction(S, map); if (!a) break;
     let wait = 450;
     if (a.type === "place") { G.place(S, map, a.t, a.n); board.flash(a.t, "#ffffff"); wait = 650; }
@@ -278,10 +344,10 @@ async function runCpu() {
     await sleep(wait);
   }
   cpuRunning = false; sel = tgt = battle = null; refresh();
-  if (S.phase !== "over" && me().type === "human") toast(`${me().name}, it's your turn!`);
+  if (S.phase !== "over" && S.phase !== "event" && me().type === "human") toast(`${me().name}, it's your turn!`);
 }
 
-window.game = { get S() { return S; }, board, map }; // handy for testing in the browser console
+window.game = { get S() { return S; }, board, map, G, refresh }; // handy for testing in the browser console
 
 // show the empty board behind the start screen
 refresh();

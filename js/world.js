@@ -5,8 +5,11 @@ export async function loadWorld(url = "data/world.json") {
   const data = await (await fetch(url)).json();
   const territories = data.countries.map((c, i) => ({
     id: i, code: c.id, name: c.name, flag: c.flag, capital: c.capital, region: c.region,
-    adj: c.adj, polys: c.polys, label: c.label, size: c.size, capitalXY: c.capitalXY,
+    adj: c.adj, polys: c.polys, label: c.label, size: c.size, capitalXY: c.capitalXY, coastal: !c.landlocked,
   }));
+  // which neighbors are reached by sea (used by events that close sea routes)
+  territories.forEach(T => T.sea = new Set());
+  data.sea.forEach(([a, b]) => { territories[a].sea.add(b); territories[b].sea.add(a); });
   return {
     territories, regions: data.regions, seaLinks: data.sea, other: data.other, cities: data.cities, source: data.source,
     regionColor: r => REGION_COLORS[r % REGION_COLORS.length],

@@ -98,7 +98,7 @@ const countries = recognized.map(c => {
     marker = true;
   }
   const size = Math.sqrt(polys.reduce((s, p) => s + Math.abs(area(p[0])), 0));
-  return { id: c.cca3, name: c.name.common, region: REGION_OF(c.subregion), capital: (c.capital || [])[0] || "",
+  return { id: c.cca3, name: c.name.common, region: REGION_OF(c.subregion), capital: (c.capital || [])[0] || "", landlocked: !!c.landlocked,
     flag: c.flag, areaKm2: c.area, latlng: c.latlng, landBorders: (c.borders || []).filter(b => REC.has(b)),
     polys, label: labelPoint(polys.reduce((a, b) => Math.abs(area(b[0])) > Math.abs(area(a[0])) ? b : a)), size: r2(size), marker };
 });

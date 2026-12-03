@@ -26,10 +26,18 @@ Uses JavaScript modules, so it needs a tiny local web server (opening the file d
 
 Then open http://localhost:8771. Add `#watch` to the URL to watch three computers play.
 
+## World events
+Every 3–5 rounds (random), or every round in Chaos mode, something happens. The mode is picked on the start screen.
+- World events: drought, tsunami, earthquake, hurricane, pandemic, volcano, rebellion (hits the leader), recession, UN ceasefire, bumper harvest.
+- Decision events: war breaks out (pick a side), oil discovered, mass protests, arms deal (offered to whoever is behind).
+- Lasting effects (no region bonus, closed sea routes, ceasefire, fewer armies) show under **World news** and on the map.
+- Rules live in `js/events.js`. Once alliances and CEOs exist, the war and supply-chain events will tie into them.
+
 ## Files
 - `tools/build-world.js` builds `data/world.json` (run once; output is committed)
 - `js/world.js` loads the world data
 - `js/game.js` the rules; the whole game is one plain state object (ready for online play)
+- `js/events.js` world events (pure rules)
 - `js/ai.js` the computer opponent
 - `js/worldboard.js` the 3D world board (Three.js 0.160 from jsDelivr)
 - `js/main.js` panels, clicks and turn flow

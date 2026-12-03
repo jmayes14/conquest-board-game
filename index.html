@@ -34,6 +34,7 @@
 <div id="log" class="glass" hidden></div>
 <div id="tip" hidden></div>
 <div id="toast" hidden></div>
+<div id="eventCard" class="glass" hidden></div>
 
 <!-- Start screen -->
 <div id="start" class="modal">
@@ -42,6 +43,7 @@
     <h1>World Game</h1>
     <p class="sub">A 3D strategy game played on the real world: 197 countries.</p>
     <div id="seats"></div>
+    <div id="evMode"></div>
     <div class="row">
       <button class="primary" id="startBtn">Start game</button>
       <button class="ghost" data-open="help">How to play</button>
@@ -61,6 +63,7 @@
       <li><b>Attack</b> (as much as you want). Click one of your countries with 2+ armies, then a neighboring enemy. You roll up to 3 dice and the defender rolls up to 2. The highest dice are compared, then the second-highest. Higher number wins, and <b>ties go to the defender</b>. Each loss removes 1 army. Get an enemy country down to 0 and you capture it, then move armies in.</li>
       <li><b>Move</b> (once). Shift armies from one of your countries to another one connected through your own land. This ends your turn.</li>
     </ol>
+    <p><b>World events:</b> every few rounds something happens: a drought, a tsunami, an earthquake, a pandemic, a ceasefire, a war between two countries. Some just happen. Others make a player choose, and every choice has a cost. Check <b>World news</b> on the right to see which events are still in effect.</p>
     <p><b>Neighbors:</b> countries that share a real border, plus countries close across the sea (under about 400 km), plus a few ocean routes shown as dashed lines.</p>
     <p><b>Tips:</b> attack with more armies than the defender has. Hold whole regions for the bonus. Pile armies on your borders, not deep inside your land.</p>
     <p class="fine">Camera: drag to move around the map, scroll or pinch to zoom, right-drag to tilt and turn. Zoom in to see the numbers on small countries.</p>

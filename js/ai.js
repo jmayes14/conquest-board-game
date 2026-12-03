@@ -1,6 +1,6 @@
 // A simple computer opponent. Each call returns the next single move,
 // so the screen can show it step by step.
-import { enemyNeighbors, connected, regionOwner } from "./game.js";
+import { enemyNeighbors, attackTargets, connected, regionOwner } from "./game.js";
 
 let attacksThisTurn = 0, turnKey = "";
 
@@ -38,7 +38,7 @@ export function aiAction(S, map) {
     let best = null, bs = -Infinity;
     if (attacksThisTurn < 40) mine.forEach(from => {
       if (S.armies[from] < 3) return;
-      enemyNeighbors(S, map, from).forEach(to => {
+      attackTargets(S, map, from).forEach(to => {
         if (S.armies[from] < S.armies[to] + 2) return;
         const isl = map.territories[to].region;
         const completes = regionProgress(S, map, p, to) + 1 / map.regions[isl].territories.length >= 0.999;
