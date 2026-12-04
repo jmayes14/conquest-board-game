@@ -10,6 +10,7 @@ makes the odds worse.
 - 197 countries: the 193 UN members, plus Vatican City, Palestine, Taiwan and Kosovo.
 - Shapes: Natural Earth 1:50m (world-atlas@2.0.2), Equal Earth projection. Names, regions and land borders: mledoze/world-countries.
 - Crimea is drawn as part of Ukraine (UN General Assembly Resolution 68/262). The source data draws it as Russian, so the build script moves it.
+- **Not to scale on purpose:** crowded areas (Europe, the Balkans, the Caucasus, the Levant, the Persian Gulf, Central America and the Caribbean, West Africa, the Great Lakes, Southeast Asia) are stretched like a magnifying glass so small countries are bigger, and empty areas around them are squeezed (`tools/warp.js`). Neighbors and sea routes come from the real map, and the terrain textures are stretched the same way.
 - Neighbors are real land borders, plus sea crossings under about 400 km, plus five ocean routes.
 - Other land (Greenland, Western Sahara, overseas territories) is shown in gray and isn't playable.
 - City lights: capitals and cities over 2.5 million people, from Natural Earth populated places v5.1.2 (Nauru has no official capital, so its light sits at its center).
@@ -30,7 +31,7 @@ Then open http://localhost:8771. Add `#watch` to the URL to watch three computer
 
 ## Getting around
 A continent bar (or keys 0–7) flies the camera to each continent. Other continents fade back, and every country on the one you're viewing shows its army count. Your turn starts on your strongest continent. The attack panel lists all targets, including ones across the ocean.
-Army pins: every country has a small round pin in the owner's color, with a white number and a thin white edge. Tokens stay the same size on screen at any zoom, grow a little with bigger armies, and spread apart in crowded areas with a thin line back to their country. Every country has a bold, dark border (thick lines, about 3 pixels). The board is flat. Hovering over a country pops it up and enlarges it, by up to about 2 times for tiny countries like Togo, Israel or Luxembourg, with a white outline and a name tag. The selected country stays raised and enlarged.
+Army pins: every country has a small round pin in the owner's color, with a white number and a thin white edge. Tokens stay the same size on screen at any zoom, grow a little with bigger armies, and spread apart in crowded areas with a thin line back to their country. Countries are separated by thin dark gaps, like puzzle pieces: each country is pulled in slightly over a dark board layer. There are no drawn border lines. The board is flat. Hovering over a country pops it up and enlarges it, by up to about 2 times for tiny countries like Togo, Israel or Luxembourg and shows a name tag. The selected country stays raised and enlarged.
 
 ## World events
 Every 3–5 rounds (random), or every round in Chaos mode, something happens. The mode is picked on the start screen.

@@ -6,6 +6,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { geoEqualEarth, geoPath, geoContains } from "d3-geo";
 import * as topo from "topojson-client";
 import { presimplify, simplify, quantile } from "topojson-simplify";
+import { makeWarp } from "./warp.js";
 
 const atlas = JSON.parse(readFileSync("node_modules/world-atlas/countries-50m.json"));
 const info = JSON.parse(readFileSync("node_modules/world-countries/countries.json"));
@@ -179,6 +180,22 @@ places.filter(p => p.pop_max >= 2500000 && !/Admin-0 capital/.test(p.featurecla)
   if (t >= 0) cities.push([t, ...xy]);
 });
 console.log("capitals:", countries.filter(c => c.capitalXY).length, "big cities:", cities.length);
+
+// stretch crowded areas (Europe, Middle East, Caribbean...) so small countries are bigger.
+// Neighbors and sea routes were worked out on the real map above; only the drawing changes.
+const warp = makeWarp(proj);
+const wp = ([x, y]) => warp.fwd(x, y).map(r2);
+const warpPolys = polys => polys.map(p => p.map(r => r.map(wp)));
+countries.forEach(c => {
+  c.polys = warpPolys(c.polys);
+  c.label = labelPoint(c.polys.reduce((a, b) => Math.abs(area(b[0])) > Math.abs(area(a[0])) ? b : a));
+  c.size = r2(Math.sqrt(c.polys.reduce((s, p) => s + Math.abs(area(p[0])), 0)));
+  if (c.capitalXY) c.capitalXY = wp(c.capitalXY);
+});
+other.forEach(o => o.polys = warpPolys(o.polys));
+cities.forEach(c => { const [x, y] = wp([c[1], c[2]]); c[1] = x; c[2] = y; });
+const allX = countries.flatMap(c => c.polys.flatMap(p => p[0].map(q => q[0]))), allY = countries.flatMap(c => c.polys.flatMap(p => p[0].map(q => q[1])));
+console.log("map extent after stretching: x", Math.min(...allX), Math.max(...allX), "y", Math.min(...allY), Math.max(...allY));
 
 writeFileSync("data/world.json", JSON.stringify({
   source: "Natural Earth (world-atlas@2.0.2, 1:50m) + mledoze/world-countries; Equal Earth projection",

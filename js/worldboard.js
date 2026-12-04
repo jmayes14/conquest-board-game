@@ -5,6 +5,7 @@ import { MapControls } from "three/addons/controls/MapControls.js";
 import { LineSegments2 } from "three/addons/lines/LineSegments2.js";
 import { LineSegmentsGeometry } from "three/addons/lines/LineSegmentsGeometry.js";
 import { LineMaterial } from "three/addons/lines/LineMaterial.js";
+import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { active } from "./events.js";
 
 const WHITE = new THREE.Color(1, 1, 1), GRAY = new THREE.Color(0.25, 0.27, 0.3);
@@ -111,7 +112,7 @@ export class WorldBoard {
         this.hover = t; dom.style.cursor = t == null ? "" : "pointer";
         this.hoverLine.geometry.dispose();
         this.hoverLine.geometry = t == null ? new LineSegmentsGeometry() : this.fatOutline(this.map.territories[t].polys);
-        this.hoverLine.visible = t != null;
+        this.hoverLine.visible = false; // the pop-up is enough; no outline
       }
       this.onHover && this.onHover(t, e);
     });
@@ -176,11 +177,20 @@ export class WorldBoard {
     this.map.other.forEach(o => draw(o.polys));
     const land = x.getImageData(0, 0, W, H).data, base = new Float32Array(W * H);
     for (let i = 0; i < W * H; i++) base[i] = land[i * 4] / 255;
-    const blur = (src, r) => { // three box-blur passes ≈ a soft gaussian
+    const blur = (src, r) => { // three box-blur passes ≈ a soft gaussian (edges repeat the border pixel)
       let a = Float32Array.from(src), b = new Float32Array(W * H);
+      const cl = (v, n) => v < 0 ? 0 : v >= n ? n - 1 : v;
       for (let pass = 0; pass < 3; pass++) {
-        for (let yy = 0; yy < H; yy++) { let s = 0; for (let xx = -r; xx < W + r; xx++) { s += a[yy * W + Math.min(W - 1, Math.max(0, xx + r))] - a[yy * W + Math.min(W - 1, Math.max(0, xx - r - 1))]; if (xx >= 0 && xx < W) b[yy * W + xx] = s / (2 * r + 1); } }
-        for (let xx = 0; xx < W; xx++) { let s = 0; for (let yy = -r; yy < H + r; yy++) { s += b[Math.min(H - 1, Math.max(0, yy + r)) * W + xx] - b[Math.min(H - 1, Math.max(0, yy - r - 1)) * W + xx]; if (yy >= 0 && yy < H) a[yy * W + xx] = s / (2 * r + 1); } }
+        for (let yy = 0; yy < H; yy++) {
+          const row = yy * W; let s = 0;
+          for (let k = -r; k <= r; k++) s += a[row + cl(k, W)];
+          for (let xx = 0; xx < W; xx++) { b[row + xx] = s / (2 * r + 1); s += a[row + cl(xx + r + 1, W)] - a[row + cl(xx - r, W)]; }
+        }
+        for (let xx = 0; xx < W; xx++) {
+          let s = 0;
+          for (let k = -r; k <= r; k++) s += b[cl(k, H) * W + xx];
+          for (let yy = 0; yy < H; yy++) { a[yy * W + xx] = s / (2 * r + 1); s += b[cl(yy + r + 1, H) * W + xx] - b[cl(yy - r, H) * W + xx]; }
+        }
       }
       return a;
     };
@@ -257,14 +267,22 @@ export class WorldBoard {
     return m;
   }
 
-  extrude(polys) {
-    // rounded edges catch the light; if a tricky shape breaks the rounding, use plain edges
-    let g = new THREE.ExtrudeGeometry(this.shapesOf(polys), { depth: 1, bevelEnabled: true, bevelThickness: 0.1, bevelSize: 0.035, bevelSegments: 2, curveSegments: 1 });
+  // inset > 0 pulls the shape in a little, leaving a thin gap to its neighbors (like puzzle pieces)
+  extrude(polys, inset = 0) {
+    // rounded edges catch the light; if a tricky shape breaks them, fall back to plain edges
+    let g = new THREE.ExtrudeGeometry(this.shapesOf(polys), { depth: 1, bevelEnabled: true, bevelThickness: 0.1, bevelSize: 0.03, bevelOffset: -inset, bevelSegments: 2, curveSegments: 1 });
     if (g.attributes.position.array.some(Number.isNaN)) {
       g.dispose();
-      g = new THREE.ExtrudeGeometry(this.shapesOf(polys), { depth: 1.1, bevelEnabled: false });
-      g.rotateX(-Math.PI / 2); g.translate(0, -0.1, 0);
-    } else { g.rotateX(-Math.PI / 2); g.translate(0, -0.1, 0); }
+      // plain edges: shrink each piece a touch toward its own middle instead
+      const shrunk = inset ? polys.map(p => {
+        const o = p[0], cx = o.reduce((a, q) => a + q[0], 0) / o.length, cz = o.reduce((a, q) => a + q[1], 0) / o.length;
+        const span = Math.max(0.05, Math.max(...o.map(q => Math.hypot(q[0] - cx, q[1] - cz))));
+        const k = Math.max(0.7, 1 - inset / span);
+        return p.map(r => r.map(q => [cx + (q[0] - cx) * k, cz + (q[1] - cz) * k]));
+      }) : polys;
+      g = new THREE.ExtrudeGeometry(this.shapesOf(shrunk), { depth: 1.1, bevelEnabled: false });
+    }
+    g.rotateX(-Math.PI / 2); g.translate(0, -0.1, 0);
     return boardUV(g);
   }
 
@@ -279,7 +297,11 @@ export class WorldBoard {
 
   /* ---------- countries: real terrain + owner color, and the "ink" capture effect ---------- */
   buildCountries() {
-    const borderMat = this.lineMat(0x040609, 3.2, { opacity: 1 }); // bold dark border around every country
+    // a dark board layer under all the land: it shows through the gaps between countries
+    const slabs = this.map.territories.map(T => { const g = new THREE.ExtrudeGeometry(this.shapesOf(T.polys), { depth: 1, bevelEnabled: false }); g.rotateX(-Math.PI / 2); g.deleteAttribute("uv"); return g; });
+    const slab = new THREE.Mesh(mergeGeometries(slabs, false), new THREE.MeshStandardMaterial({ color: 0x0b0e13, roughness: 0.9, envMapIntensity: 0.2 }));
+    slab.scale.y = 0.2; slab.receiveShadow = true; this.scene.add(slab);
+    slabs.forEach(g => g.dispose());
     const detail = { uDetail: { value: this.reliefD } };
     const countryShader = function (shader) {
       Object.assign(shader.uniforms, this.userData.ink, detail);
@@ -298,7 +320,7 @@ export class WorldBoard {
           totalEmissiveRadiance += diffuseColor.rgb * inkRim * 1.4;`);
     };
     this.countries = this.map.territories.map(T => {
-      const g = this.extrude(T.polys);
+      const g = this.extrude(T.polys, Math.min(0.07, T.size * 0.06)); // pulled in to leave a gap
       const top = new THREE.MeshStandardMaterial({ color: 0x888888, roughness: 0.78, normalMap: this.reliefN, normalScale: new THREE.Vector2(1.6, -1.6), envMapIntensity: 0.25 });
       top.userData.ink = { uInkFrom: { value: new THREE.Color() }, uInkOrigin: { value: new THREE.Vector2() }, uInkR: { value: 1e4 } };
       top.onBeforeCompile = countryShader;
@@ -306,12 +328,11 @@ export class WorldBoard {
       const mesh = new THREE.Mesh(g, [top, side]);
       mesh.castShadow = mesh.receiveShadow = true; mesh.userData.t = T.id;
       mesh.scale.y = BASE_H;
-      mesh.add(new LineSegments2(this.fatOutline(T.polys), borderMat));
       this.scene.add(mesh);
       const verts = T.polys.flatMap(p => p[0]);
       return { mesh, top, side, verts, color: new THREE.Color(this.map.regionColor(T.region)), h: BASE_H, goal: BASE_H };
     });
-    this.selLine = new LineSegments2(new LineSegmentsGeometry(), this.lineMat(0xffd84d, 3.6, { depthTest: false }));
+    this.selLine = new LineSegments2(new LineSegmentsGeometry(), this.lineMat(0xffd84d, 2.4, { depthTest: false }));
     this.selLine.renderOrder = 20; this.scene.add(this.selLine);
   }
 
@@ -641,7 +662,7 @@ export class WorldBoard {
 
       // token: size (a bit bigger for big armies) and whether it shows
       const T = this.map.territories[i], L = this.labels[i];
-      const inView = !this.focusSet || this.focusSet.has(i);
+      const inView = !!this.focusSet && this.focusSet.has(i); // world view: only big countries show pins
       const key3 = i === this.hover || i === selected || targets.has(i);
       L.s = Math.min(0.033, 0.025 + 0.0025 * Math.log2(Math.max(1, L.n)));
       L.vis = !!this.S && (inView || T.size / camDist > 0.045 || key3);

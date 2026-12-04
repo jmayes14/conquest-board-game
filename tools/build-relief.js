@@ -6,12 +6,14 @@
 import { writeFileSync } from "node:fs";
 import { geoEqualEarth } from "d3-geo";
 import jpeg from "jpeg-js";
+import { makeWarp } from "./warp.js";
 
 const BASE = "https://raw.githubusercontent.com/mrdoob/three.js/r160/examples/textures/";
 const get = async f => Buffer.from(await (await fetch(BASE + f)).arrayBuffer());
 
 // must match tools/build-world.js and js/worldboard.js
 const proj = geoEqualEarth().fitSize([120, 60], { type: "Sphere" }); proj.translate([0, 0]);
+const warp = makeWarp(proj);
 const OX0 = -66, OX1 = 66, OZ0 = -35, OZ1 = 29;
 const W = 2048, H = 1024;
 
@@ -32,7 +34,7 @@ function sample(img, lon, lat) { // bilinear
 const nrm = Buffer.alloc(W * H * 4), det = Buffer.alloc(W * H * 4);
 for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) {
   const x = OX0 + (i + 0.5) / W * (OX1 - OX0), z = OZ0 + (j + 0.5) / H * (OZ1 - OZ0);
-  const ll = proj.invert([x, z]);
+  const ll = proj.invert(warp.inv(x, z)); // undo the map stretching, then the projection
   const k = (j * W + i) * 4;
   if (!ll || !isFinite(ll[0]) || Math.abs(ll[0]) > 180) { nrm.set([128, 128, 255, 255], k); det.set([128, 128, 128, 255], k); continue; }
   const n = sample(normalSrc, ll[0], ll[1]), c = sample(colorSrc, ll[0], ll[1]);
