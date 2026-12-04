@@ -721,7 +721,8 @@ export class WorldBoard {
       const inView = !!this.focusSet && this.focusSet.has(i); // world view: only big countries show pins
       const key3 = i === this.hover || i === selected || targets.has(i);
       L.s = Math.min(0.033, 0.025 + 0.0025 * Math.log2(Math.max(1, L.n)));
-      L.vis = !!this.S && (inView || T.size / camDist > 0.045 || key3);
+      // countries with just 1 army hide their pin (less clutter) unless you point at or pick them
+      L.vis = !!this.S && (key3 || (L.n > 1 && (inView || T.size / camDist > 0.045)));
       // the name tag: when it matters, or for big countries when zoomed in
       L.showTag = L.vis && (key3 || (inView && T.size / camDist > 0.07));
       if (L.vis) {
