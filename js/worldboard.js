@@ -108,7 +108,7 @@ export class WorldBoard {
     this.reliefN = dataTexture("data/relief-normal.jpg");
     this.reliefD = dataTexture("data/relief-detail.jpg");
     this.buildTable(); this.buildOcean(); this.buildOtherLands(); this.buildCountries();
-    this.buildSeaLinks(); this.buildRings(); this.buildCityLights(); this.lights.visible = false; this.buildDecor(); this.buildLabels(); this.buildSparks();
+    this.buildSeaLinks(); this.buildRings(); this.buildCityLights(); this.lights.visible = false; this.buildLabels(); this.buildSparks();
     this.buildComposer();
 
     this.ray = new THREE.Raycaster(); this.ptr = new THREE.Vector2();
