@@ -43,7 +43,7 @@ for (let x = -60; x <= 60; x += STEP) for (let z = -34; z <= 24; z += STEP) {
   const t = C.findIndex((c, i) => { const b = bbox[i]; return p[0] >= b[0] && p[0] <= b[1] && p[1] >= b[2] && p[1] <= b[3] && c.polys.some(poly => inside(p, poly[0]) && !poly.slice(1).some(h => inside(p, h))); });
   if (t < 0) continue;
   // keep clear of the coast/border and of the army pin in the middle
-  if (edgeDist(p, C[t].polys) < 0.16) continue;
+  if (edgeDist(p, C[t].polys) < 0.3) continue;
   if (Math.hypot(p[0] - C[t].label[0], p[1] - C[t].label[1]) < 0.55) continue;
   const ll = proj.invert(warp.inv(p[0], p[1]));
   if (!ll) continue;

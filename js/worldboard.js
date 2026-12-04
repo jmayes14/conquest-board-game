@@ -307,7 +307,7 @@ export class WorldBoard {
     // a dark board layer under all the land: it shows through the gaps between countries
     const slabs = this.map.territories.map(T => { const g = new THREE.ExtrudeGeometry(this.shapesOf(T.polys), { depth: 1, bevelEnabled: false }); g.rotateX(-Math.PI / 2); g.deleteAttribute("uv"); return g; });
     const slab = new THREE.Mesh(mergeGeometries(slabs, false), new THREE.MeshStandardMaterial({ color: 0x2a1f16, roughness: 0.95, envMapIntensity: 0.2 }));
-    slab.scale.y = 0.2; slab.receiveShadow = true; this.scene.add(slab);
+    slab.scale.y = 0.2; slab.receiveShadow = true; // not shown: water fills the gaps so every country is its own piece
     slabs.forEach(g => g.dispose());
     const detail = { uDetail: { value: this.reliefD } };
     const countryShader = function (shader) {
@@ -327,7 +327,7 @@ export class WorldBoard {
           totalEmissiveRadiance += diffuseColor.rgb * inkRim * 1.4;`);
     };
     this.countries = this.map.territories.map(T => {
-      const g = this.extrude(T.polys, Math.min(0.07, T.size * 0.06)); // pulled in to leave a gap
+      const g = this.extrude(T.polys, Math.min(0.2, T.size * 0.09)); // pulled in to leave a clear gap
       const top = new THREE.MeshStandardMaterial({ color: 0x888888, roughness: 0.9, normalMap: this.reliefN, normalScale: new THREE.Vector2(0.6, -0.6), envMapIntensity: 0.2 });
       top.userData.ink = { uInkFrom: { value: new THREE.Color() }, uInkOrigin: { value: new THREE.Vector2() }, uInkR: { value: 1e4 } };
       top.onBeforeCompile = countryShader;
