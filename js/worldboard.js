@@ -618,8 +618,15 @@ export class WorldBoard {
       C.top.color.copy(c);
       const lift = i === this.hover ? 2.0 : i === selected ? 1.0 : targets.has(i) ? 0.2 : 0; // hovered country pops up
       C.h += (C.goal + lift - C.h) * 0.14;
-      C.mesh.scale.y = C.h;
-      if (C.shake) { const k = 1 - (now - C.shake) / 1200; if (k <= 0) { C.shake = 0; C.mesh.position.x = 0; } else C.mesh.position.x = Math.sin(now * 0.07) * 0.18 * k; }
+      // hovered / selected countries also grow, so tiny ones (Togo, Israel, Luxembourg) become easy to see
+      const T0 = this.map.territories[i];
+      const grow = i === this.hover || i === selected ? THREE.MathUtils.clamp((0.09 * camDist) / T0.size, 1.06, 5) : 1;
+      C.k = (C.k || 1) + (grow - (C.k || 1)) * 0.16;
+      const [cx, cz] = T0.label;
+      C.mesh.scale.set(C.k, C.h, C.k);
+      let shakeX = 0;
+      if (C.shake) { const k = 1 - (now - C.shake) / 1200; if (k <= 0) C.shake = 0; else shakeX = Math.sin(now * 0.07) * 0.18 * k; }
+      C.mesh.position.set(cx * (1 - C.k) + shakeX, 0, cz * (1 - C.k)); // grow around the country's middle
 
       // token: size (a bit bigger for big armies) and whether it shows
       const T = this.map.territories[i], L = this.labels[i];
@@ -653,8 +660,10 @@ export class WorldBoard {
       if (L.vis && moved) { ldr[o] = T.label[0]; ldr[o + 1] = C.h + 0.02; ldr[o + 2] = T.label[1]; ldr[o + 3] = b[0]; ldr[o + 4] = y; ldr[o + 5] = b[1]; }
       else for (let k = 0; k < 6; k++) ldr[o + k] = 0;
     });
-    if (selected != null) this.selLine.scale.y = this.countries[selected].h;
-    if (this.hover != null) this.hoverLine.scale.y = this.countries[this.hover].h;
+    // outlines follow their country's pop-up and growth
+    const fit = (line, t) => { const C = this.countries[t]; line.scale.set(C.k || 1, C.h, C.k || 1); line.position.copy(C.mesh.position); };
+    if (selected != null) fit(this.selLine, selected);
+    if (this.hover != null) fit(this.hoverLine, this.hover);
     this.leaders.geometry.attributes.position.needsUpdate = true;
 
     // city lights: brighter where more armies are stationed
