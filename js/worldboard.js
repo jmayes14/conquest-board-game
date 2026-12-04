@@ -2,6 +2,9 @@
 // countries, army tokens, capital lights and a capture effect.
 import * as THREE from "three";
 import { MapControls } from "three/addons/controls/MapControls.js";
+import { LineSegments2 } from "three/addons/lines/LineSegments2.js";
+import { LineSegmentsGeometry } from "three/addons/lines/LineSegmentsGeometry.js";
+import { LineMaterial } from "three/addons/lines/LineMaterial.js";
 import { active } from "./events.js";
 
 const WHITE = new THREE.Color(1, 1, 1), GRAY = new THREE.Color(0.25, 0.27, 0.3);
@@ -107,7 +110,7 @@ export class WorldBoard {
       if (t !== this.hover) {
         this.hover = t; dom.style.cursor = t == null ? "" : "pointer";
         this.hoverLine.geometry.dispose();
-        this.hoverLine.geometry = t == null ? new THREE.BufferGeometry() : this.outlineOf(this.map.territories[t].polys);
+        this.hoverLine.geometry = t == null ? new LineSegmentsGeometry() : this.fatOutline(this.map.territories[t].polys);
         this.hoverLine.visible = t != null;
       }
       this.onHover && this.onHover(t, e);
@@ -242,6 +245,18 @@ export class WorldBoard {
     return g;
   }
 
+  // the same outline as thick lines (WebGL's normal lines are always 1 pixel thin)
+  fatOutline(polys) {
+    const g = new LineSegmentsGeometry();
+    g.setPositions(this.outlineOf(polys).attributes.position.array);
+    return g;
+  }
+  lineMat(color, width, extra = {}) {
+    const m = new LineMaterial({ color, linewidth: width, transparent: true, ...extra });
+    (this.lineMats = this.lineMats || []).push(m);
+    return m;
+  }
+
   extrude(polys) {
     // rounded edges catch the light; if a tricky shape breaks the rounding, use plain edges
     let g = new THREE.ExtrudeGeometry(this.shapesOf(polys), { depth: 1, bevelEnabled: true, bevelThickness: 0.1, bevelSize: 0.035, bevelSegments: 2, curveSegments: 1 });
@@ -264,7 +279,7 @@ export class WorldBoard {
 
   /* ---------- countries: real terrain + owner color, and the "ink" capture effect ---------- */
   buildCountries() {
-    const lineMat = new THREE.LineBasicMaterial({ color: 0x0a0f16, transparent: true, opacity: 0.6 });
+    const borderMat = this.lineMat(0x040609, 3.2, { opacity: 1 }); // bold dark border around every country
     const detail = { uDetail: { value: this.reliefD } };
     const countryShader = function (shader) {
       Object.assign(shader.uniforms, this.userData.ink, detail);
@@ -291,12 +306,12 @@ export class WorldBoard {
       const mesh = new THREE.Mesh(g, [top, side]);
       mesh.castShadow = mesh.receiveShadow = true; mesh.userData.t = T.id;
       mesh.scale.y = BASE_H;
-      mesh.add(new THREE.LineSegments(this.outlineOf(T.polys), lineMat));
+      mesh.add(new LineSegments2(this.fatOutline(T.polys), borderMat));
       this.scene.add(mesh);
       const verts = T.polys.flatMap(p => p[0]);
       return { mesh, top, side, verts, color: new THREE.Color(this.map.regionColor(T.region)), h: BASE_H, goal: BASE_H };
     });
-    this.selLine = new THREE.LineSegments(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({ color: 0xffe066, depthTest: false }));
+    this.selLine = new LineSegments2(new LineSegmentsGeometry(), this.lineMat(0xffd84d, 3.6, { depthTest: false }));
     this.selLine.renderOrder = 20; this.scene.add(this.selLine);
   }
 
@@ -394,7 +409,7 @@ export class WorldBoard {
     this.leaders = new THREE.LineSegments(g, new THREE.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.6, depthTest: false }));
     this.leaders.renderOrder = 9; this.leaders.frustumCulled = false;
     this.scene.add(this.leaders);
-    this.hoverLine = new THREE.LineSegments(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({ color: 0xffffff, depthTest: false }));
+    this.hoverLine = new LineSegments2(new LineSegmentsGeometry(), this.lineMat(0xffffff, 3, { depthTest: false }));
     this.hoverLine.renderOrder = 19; this.hoverLine.visible = false; this.scene.add(this.hoverLine);
   }
 
@@ -515,7 +530,7 @@ export class WorldBoard {
     const t = this.hl.selected;
     if (t == null) { this.selLine.visible = false; return; }
     this.selLine.geometry.dispose();
-    this.selLine.geometry = this.outlineOf(this.map.territories[t].polys);
+    this.selLine.geometry = this.fatOutline(this.map.territories[t].polys);
     this.selLine.visible = true;
   }
 
@@ -562,6 +577,7 @@ export class WorldBoard {
     const w = this.el.clientWidth, h = this.el.clientHeight;
     this.renderer.setSize(w, h);
     this.camera.aspect = w / h; this.camera.updateProjectionMatrix();
+    (this.lineMats || []).forEach(m => m.resolution.set(w, h));
     const mode = w / h < 0.8 ? "p" : w / h < 1.4 ? "n" : "w";
     if (mode !== this.mode) { this.mode = mode; this.home(); }
   }

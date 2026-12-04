@@ -30,7 +30,7 @@ Then open http://localhost:8771. Add `#watch` to the URL to watch three computer
 
 ## Getting around
 A continent bar (or keys 0–7) flies the camera to each continent. Other continents fade back, and every country on the one you're viewing shows its army count. Your turn starts on your strongest continent. The attack panel lists all targets, including ones across the ocean.
-Army pins: every country has a small round pin in the owner's color, with a white number and a thin white edge. Tokens stay the same size on screen at any zoom, grow a little with bigger armies, and spread apart in crowded areas with a thin line back to their country. The board is flat. Hovering over a country pops it up and enlarges it, by up to about 2 times for tiny countries like Togo, Israel or Luxembourg, with a white outline and a name tag. The selected country stays raised and enlarged.
+Army pins: every country has a small round pin in the owner's color, with a white number and a thin white edge. Tokens stay the same size on screen at any zoom, grow a little with bigger armies, and spread apart in crowded areas with a thin line back to their country. Every country has a bold, dark border (thick lines, about 3 pixels). The board is flat. Hovering over a country pops it up and enlarges it, by up to about 2 times for tiny countries like Togo, Israel or Luxembourg, with a white outline and a name tag. The selected country stays raised and enlarged.
 
 ## World events
 Every 3–5 rounds (random), or every round in Chaos mode, something happens. The mode is picked on the start screen.
