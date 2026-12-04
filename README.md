@@ -17,7 +17,7 @@ makes the odds worse.
 - Rebuild with `npm install && npm run build-world`, which writes `data/world.json`.
 
 ## Look
-**Miniature diorama style** (current): chunky country pieces with earthy cliff sides in soft toy-paint colors; little low-poly mountains (snow-capped when high or cold) and trees placed from real geography (`npm run build-decor` writes `data/decor.json`); bright toy water with turquoise shallows; warm light; and a tilt-shift blur at the top and bottom of the view so the board looks like a small model.
+**Clean board style** (current): thin country pieces in soft toy-paint colors, each one separated from its neighbors by a gap of water so every country reads as its own piece; only the big mountain ranges get little low-poly mountains, plus a few scattered trees (placed from real geography: `npm run build-decor` writes `data/decor.json`); bright water with turquoise shallows and a soft glow along the coasts; warm light. Sea routes only show for the country you point at or pick (closed routes always show in red). No blur, so the whole board stays sharp.
 
 Earlier realistic layer, kept underneath: Realistic layer: the water has two drifting layers of ripples, reflects a sky, and shades from deep navy in open ocean to blue over the continental shelf to turquoise in the shallows. Countries show real terrain (mountains, plateaus) and land detail (desert vs. forest) under the owner's color, with rounded edges. A low northwest sun casts long shadows. Terrain textures are reprojected from NASA Blue Marble–based images in the three.js r160 examples (`npm run build-relief`).
 

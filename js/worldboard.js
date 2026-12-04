@@ -15,7 +15,7 @@ import { VerticalTiltShiftShader } from "three/addons/shaders/VerticalTiltShiftS
 import { active } from "./events.js";
 
 const WHITE = new THREE.Color(1, 1, 1), GRAY = new THREE.Color(0.25, 0.27, 0.3);
-const BASE_H = 0.75; // chunky, like puzzle pieces on a model board
+const BASE_H = 0.45; // thin pieces on a board
 const heightFor = () => BASE_H; // the board stays flat; tokens show army counts, and countries pop up when hovered
 // the playing area (ocean) on the board
 const OX0 = -66, OX1 = 66, OZ0 = -35, OZ1 = 29, OW = OX1 - OX0, OD = OZ1 - OZ0;
@@ -227,7 +227,7 @@ export class WorldBoard {
           diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.12, 0.62, 0.66), smoothstep(0.2, 0.95, wide) * 0.75);
           float bands = smoothstep(0.1, 0.4, wide) * (1.0 - smoothstep(0.5, 0.8, wide)) * pow(0.5 + 0.5 * sin(wide * 30.0 - uTime * 1.2), 10.0);
           float edge = smoothstep(0.25, 0.55, nearC);
-          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.88, 0.96, 1.0), clamp(bands * 0.1 + edge * 0.5, 0.0, 1.0));`)
+          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.88, 0.96, 1.0), clamp(edge * 0.35, 0.0, 1.0));`)
         // two layers of ripples drifting in different directions
         .replace("vec3 mapN = texture2D( normalMap, vNormalMapUv ).xyz * 2.0 - 1.0;",
           `vec3 mapN = normalize((texture2D(normalMap, vNormalMapUv + vec2(uTime * 0.006, uTime * 0.004)).xyz * 2.0 - 1.0)
@@ -375,8 +375,9 @@ export class WorldBoard {
     const per = this.map.territories.map(() => []);
     const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0);
     (this.map.decor || []).forEach(([t, x, z, kind, size, cap], k) => {
-      if (kind === 0 && k % 2) return;   // keep half the mountains so countries stay easy to see
-      size *= kind === 0 ? 0.6 : 0.85;   // smaller pieces: mountains a lot, trees a little
+      if (kind === 0 && size < 1.05) return; // only the big mountain ranges
+      if (kind === 1 && k % 10) return;       // just a few trees
+      size *= kind === 0 ? 0.6 : 0.85;
       q.setFromAxisAngle(up, (x * 7.3 + z * 3.1) % (Math.PI * 2));
       m4.compose(new THREE.Vector3(x, 0, z), q, new THREE.Vector3(size, size * (kind ? 1 : 0.9 + (size - 1) * 0.4), size));
       const parts = kind === 0 ? (cap ? [rock, snow] : [rock]) : [leaves, trunk];
@@ -684,6 +685,8 @@ export class WorldBoard {
 
     // country colors, heights, labels
     const { selected, targets, sources } = this.hl;
+    // sea routes only show for the country you point at or picked (and closed routes, so you notice them)
+    this.linkLines.forEach(L => { L.line.visible = L.line.material === this.closedMat || [selected, this.hover].some(i => i != null && (i === L.a || i === L.b)); });
     const pulse = 0.5 + 0.5 * Math.sin(time * 5);
     const camDist = this.camera.position.distanceTo(this.controls.target);
     const c = new THREE.Color();
@@ -784,6 +787,6 @@ export class WorldBoard {
     this.sparkPts.geometry.attributes.position.needsUpdate = true;
     this.sparkPts.geometry.attributes.color.needsUpdate = true;
 
-    this.composer.render();
+    this.renderer.render(this.scene, this.camera); // clean look: no blur
   }
 }
