@@ -4,7 +4,8 @@
   "type": "module",
   "scripts": {
     "build-world": "node tools/build-world.js",
-    "build-relief": "node tools/build-relief.js"
+    "build-relief": "node tools/build-relief.js",
+    "build-decor": "node tools/build-decor.js"
   },
   "devDependencies": {
     "d3-geo": "^3.1.2",

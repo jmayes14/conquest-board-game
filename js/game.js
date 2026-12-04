@@ -3,7 +3,7 @@
 
 import { scheduleNext, startEvent, active } from "./events.js";
 
-export const COLORS = ["#e5484d", "#3e8ef7", "#f5b93a", "#30c48d"];
+export const COLORS = ["#e2645a", "#4f8fdc", "#efc04e", "#58b97a"]; // soft toy-paint colors
 
 export function shuffle(a) {
   for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; }

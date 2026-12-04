@@ -6,10 +6,16 @@ import { LineSegments2 } from "three/addons/lines/LineSegments2.js";
 import { LineSegmentsGeometry } from "three/addons/lines/LineSegmentsGeometry.js";
 import { LineMaterial } from "three/addons/lines/LineMaterial.js";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
+import { EffectComposer } from "three/addons/postprocessing/EffectComposer.js";
+import { RenderPass } from "three/addons/postprocessing/RenderPass.js";
+import { ShaderPass } from "three/addons/postprocessing/ShaderPass.js";
+import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
+import { HorizontalTiltShiftShader } from "three/addons/shaders/HorizontalTiltShiftShader.js";
+import { VerticalTiltShiftShader } from "three/addons/shaders/VerticalTiltShiftShader.js";
 import { active } from "./events.js";
 
 const WHITE = new THREE.Color(1, 1, 1), GRAY = new THREE.Color(0.25, 0.27, 0.3);
-const BASE_H = 0.3;
+const BASE_H = 0.75; // chunky, like puzzle pieces on a model board
 const heightFor = () => BASE_H; // the board stays flat; tokens show army counts, and countries pop up when hovered
 // the playing area (ocean) on the board
 const OX0 = -66, OX1 = 66, OZ0 = -35, OZ1 = 29, OW = OX1 - OX0, OD = OZ1 - OZ0;
@@ -75,7 +81,7 @@ export class WorldBoard {
     const r = this.renderer = new THREE.WebGLRenderer({ antialias: true });
     r.setPixelRatio(Math.min(devicePixelRatio, 2));
     r.shadowMap.enabled = true; r.shadowMap.type = THREE.PCFSoftShadowMap;
-    r.toneMapping = THREE.ACESFilmicToneMapping; r.toneMappingExposure = 1.0;
+    r.toneMapping = THREE.ACESFilmicToneMapping; r.toneMappingExposure = 1.12;
     el.appendChild(r.domElement);
 
     const scene = this.scene = new THREE.Scene();
@@ -90,10 +96,10 @@ export class WorldBoard {
     ctl.enableDamping = true; ctl.dampingFactor = 0.09;
     ctl.minDistance = 8; ctl.maxDistance = 260; ctl.maxPolarAngle = 1.15; ctl.zoomToCursor = true;
 
-    scene.add(new THREE.HemisphereLight(0xcfe3ff, 0x20262e, 0.45));
+    scene.add(new THREE.HemisphereLight(0xfff1dc, 0x3a2e22, 0.8)); // warm, soft model-room light
     // a lower, warm sun: longer shadows make the countries stand up off the sea
-    const sun = new THREE.DirectionalLight(0xffe6c4, 2.6);
-    sun.position.set(-40, 42, -30); sun.castShadow = true;
+    const sun = new THREE.DirectionalLight(0xffe2b8, 2.3);
+    sun.position.set(-38, 60, -22); sun.castShadow = true;
     sun.shadow.mapSize.set(4096, 4096);
     Object.assign(sun.shadow.camera, { left: -80, right: 80, top: 50, bottom: -50, near: 10, far: 240 });
     sun.shadow.bias = -0.0004;
@@ -102,7 +108,8 @@ export class WorldBoard {
     this.reliefN = dataTexture("data/relief-normal.jpg");
     this.reliefD = dataTexture("data/relief-detail.jpg");
     this.buildTable(); this.buildOcean(); this.buildOtherLands(); this.buildCountries();
-    this.buildSeaLinks(); this.buildRings(); this.buildCityLights(); this.buildLabels(); this.buildSparks();
+    this.buildSeaLinks(); this.buildRings(); this.buildCityLights(); this.lights.visible = false; this.buildDecor(); this.buildLabels(); this.buildSparks();
+    this.buildComposer();
 
     this.ray = new THREE.Raycaster(); this.ptr = new THREE.Vector2();
     const dom = r.domElement;
@@ -204,8 +211,8 @@ export class WorldBoard {
   buildOcean() {
     const g = new THREE.PlaneGeometry(OW, OD, 1, 1); g.rotateX(-Math.PI / 2); g.translate(0, 0, (OZ0 + OZ1) / 2);
     const normals = dataTexture("data/waternormals.jpg", { repeat: [26, 13] });
-    const m = new THREE.MeshPhysicalMaterial({ color: 0x041c33, roughness: 0.07, metalness: 0.0, normalMap: normals, normalScale: new THREE.Vector2(0.28, 0.28),
-      envMapIntensity: 1.0, clearcoat: 0.3, clearcoatRoughness: 0.15 });
+    const m = new THREE.MeshStandardMaterial({ color: 0x1d6fa8, roughness: 0.3, metalness: 0.0, normalMap: normals, normalScale: new THREE.Vector2(0.1, 0.1),
+      envMapIntensity: 0.25 }); // toy water: bright and simple, only a little sky reflection
     this.oceanU = { uCoast: { value: this.coastTexture() }, uTime: { value: 0 } };
     m.onBeforeCompile = shader => {
       Object.assign(shader.uniforms, this.oceanU);
@@ -216,11 +223,11 @@ export class WorldBoard {
           vec4 co = texture2D(uCoast, cuv);
           float wide = co.r, nearC = co.g, shelf = co.b;
           // open ocean deep navy -> continental shelf blue -> turquoise shallows
-          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.02, 0.10, 0.19), smoothstep(0.0, 0.7, shelf) * 0.8);
-          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.03, 0.24, 0.28), smoothstep(0.25, 0.95, wide) * 0.55);
+          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.05, 0.26, 0.45), smoothstep(0.0, 0.7, shelf) * 0.8);
+          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.12, 0.62, 0.66), smoothstep(0.2, 0.95, wide) * 0.75);
           float bands = smoothstep(0.1, 0.4, wide) * (1.0 - smoothstep(0.5, 0.8, wide)) * pow(0.5 + 0.5 * sin(wide * 30.0 - uTime * 1.2), 10.0);
           float edge = smoothstep(0.25, 0.55, nearC);
-          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.88, 0.96, 1.0), clamp(bands * 0.04 + edge * 0.3, 0.0, 1.0));`)
+          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.88, 0.96, 1.0), clamp(bands * 0.1 + edge * 0.5, 0.0, 1.0));`)
         // two layers of ripples drifting in different directions
         .replace("vec3 mapN = texture2D( normalMap, vNormalMapUv ).xyz * 2.0 - 1.0;",
           `vec3 mapN = normalize((texture2D(normalMap, vNormalMapUv + vec2(uTime * 0.006, uTime * 0.004)).xyz * 2.0 - 1.0)
@@ -299,7 +306,7 @@ export class WorldBoard {
   buildCountries() {
     // a dark board layer under all the land: it shows through the gaps between countries
     const slabs = this.map.territories.map(T => { const g = new THREE.ExtrudeGeometry(this.shapesOf(T.polys), { depth: 1, bevelEnabled: false }); g.rotateX(-Math.PI / 2); g.deleteAttribute("uv"); return g; });
-    const slab = new THREE.Mesh(mergeGeometries(slabs, false), new THREE.MeshStandardMaterial({ color: 0x0b0e13, roughness: 0.9, envMapIntensity: 0.2 }));
+    const slab = new THREE.Mesh(mergeGeometries(slabs, false), new THREE.MeshStandardMaterial({ color: 0x2a1f16, roughness: 0.95, envMapIntensity: 0.2 }));
     slab.scale.y = 0.2; slab.receiveShadow = true; this.scene.add(slab);
     slabs.forEach(g => g.dispose());
     const detail = { uDetail: { value: this.reliefD } };
@@ -311,20 +318,20 @@ export class WorldBoard {
           // land detail from satellite images: deserts a bit lighter, forests a bit darker
           vec2 duv = vec2((vXZ.x - (${OX0.toFixed(1)})) / ${OW.toFixed(1)}, (vXZ.y - (${OZ0.toFixed(1)})) / ${OD.toFixed(1)});
           float det = texture2D(uDetail, duv).r;
-          diffuseColor.rgb *= 0.86 + (det - 0.5) * 0.6;
+          diffuseColor.rgb *= 0.95 + (det - 0.5) * 0.25;
           float dInk = distance(vXZ, uInkOrigin);
           float inkIn = 1.0 - smoothstep(uInkR - 0.35, uInkR, dInk);
           float inkRim = smoothstep(uInkR - 0.9, uInkR - 0.15, dInk) * inkIn;
-          diffuseColor.rgb = mix(uInkFrom * (0.86 + (det - 0.5) * 0.6), diffuseColor.rgb, inkIn);`)
+          diffuseColor.rgb = mix(uInkFrom * (0.95 + (det - 0.5) * 0.25), diffuseColor.rgb, inkIn);`)
         .replace("#include <emissivemap_fragment>", `#include <emissivemap_fragment>
           totalEmissiveRadiance += diffuseColor.rgb * inkRim * 1.4;`);
     };
     this.countries = this.map.territories.map(T => {
       const g = this.extrude(T.polys, Math.min(0.07, T.size * 0.06)); // pulled in to leave a gap
-      const top = new THREE.MeshStandardMaterial({ color: 0x888888, roughness: 0.78, normalMap: this.reliefN, normalScale: new THREE.Vector2(1.6, -1.6), envMapIntensity: 0.25 });
+      const top = new THREE.MeshStandardMaterial({ color: 0x888888, roughness: 0.9, normalMap: this.reliefN, normalScale: new THREE.Vector2(0.6, -0.6), envMapIntensity: 0.2 });
       top.userData.ink = { uInkFrom: { value: new THREE.Color() }, uInkOrigin: { value: new THREE.Vector2() }, uInkR: { value: 1e4 } };
       top.onBeforeCompile = countryShader;
-      const side = new THREE.MeshStandardMaterial({ color: 0x555555, roughness: 0.85, envMapIntensity: 0.2 });
+      const side = new THREE.MeshStandardMaterial({ color: 0x6e4f36, roughness: 0.95, envMapIntensity: 0.15 }); // earthy cliff
       const mesh = new THREE.Mesh(g, [top, side]);
       mesh.castShadow = mesh.receiveShadow = true; mesh.userData.t = T.id;
       mesh.scale.y = BASE_H;
@@ -354,6 +361,49 @@ export class WorldBoard {
       const [w, e] = pa.x < pb.x ? [pa, pb] : [pb, pa], z = (pa.z + pb.z) / 2;
       arc(w, new THREE.Vector3(OX0 + 0.5, 0.3, z)); arc(e, new THREE.Vector3(OX1 - 0.5, 0.3, z));
     });
+  }
+
+  /* ---------- diorama: little low-poly mountains and trees on the land ---------- */
+  buildDecor() {
+    const paint = (g, hex) => { g = g.toNonIndexed(); const c = new THREE.Color(hex), n = g.attributes.position.count, a = new Float32Array(n * 3);
+      for (let i = 0; i < n; i++) { a[i * 3] = c.r; a[i * 3 + 1] = c.g; a[i * 3 + 2] = c.b; } g.setAttribute("color", new THREE.BufferAttribute(a, 3)); g.deleteAttribute("uv"); return g; };
+    const at = (g, y) => { g.translate(0, y, 0); return g; };
+    const rock = paint(at(new THREE.ConeGeometry(0.36, 0.6, 5), 0.3), 0x8b8075);
+    const snow = paint(at(new THREE.ConeGeometry(0.16, 0.26, 5), 0.47), 0xf4f7fa);
+    const leaves = paint(at(new THREE.ConeGeometry(0.15, 0.4, 6), 0.29), 0x3f7a3a);
+    const trunk = paint(at(new THREE.CylinderGeometry(0.03, 0.036, 0.11, 5), 0.055), 0x6b4a2b);
+    const per = this.map.territories.map(() => []);
+    const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0);
+    (this.map.decor || []).forEach(([t, x, z, kind, size, cap]) => {
+      q.setFromAxisAngle(up, (x * 7.3 + z * 3.1) % (Math.PI * 2));
+      m4.compose(new THREE.Vector3(x, 0, z), q, new THREE.Vector3(size, size * (kind ? 1 : 0.9 + (size - 1) * 0.4), size));
+      const parts = kind === 0 ? (cap ? [rock, snow] : [rock]) : [leaves, trunk];
+      parts.forEach(g => per[t].push(g.clone().applyMatrix4(m4)));
+    });
+    const mat = new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 0.85, envMapIntensity: 0.3 });
+    per.forEach((gs, t) => {
+      if (!gs.length) return;
+      const mesh = new THREE.Mesh(mergeGeometries(gs, false), mat);
+      mesh.castShadow = true; mesh.receiveShadow = true;
+      this.scene.add(mesh); this.countries[t].decor = mesh;
+      gs.forEach(g => g.dispose());
+    });
+  }
+
+  /* ---------- "miniature" look: blur the top and bottom of the view (tilt-shift) ---------- */
+  buildComposer() {
+    const w = this.el.clientWidth, h = this.el.clientHeight;
+    const target = new THREE.WebGLRenderTarget(w, h, { samples: 4, type: THREE.HalfFloatType });
+    this.composer = new EffectComposer(this.renderer, target);
+    this.composer.addPass(new RenderPass(this.scene, this.camera));
+    const hp = new ShaderPass(HorizontalTiltShiftShader), vp = new ShaderPass(VerticalTiltShiftShader);
+    hp.uniforms.r.value = vp.uniforms.r.value = 0.52; // the sharp band sits a bit above the middle
+    this.tilt = [hp, vp];
+    this.composer.addPass(hp); this.composer.addPass(vp);
+    this.composer.addPass(new OutputPass());
+    this.composer.setPixelRatio(Math.min(devicePixelRatio, 2));
+    this.composer.setSize(w, h);
+    hp.uniforms.h.value = 1.15 / w; vp.uniforms.v.value = 1.15 / h;
   }
 
   /* ---------- city lights ---------- */
@@ -527,7 +577,6 @@ export class WorldBoard {
       const C = this.countries[T.id], L = this.labels[T.id];
       const col = S ? S.players[S.owner[T.id]].color : this.map.regionColor(T.region);
       C.color.set(col);
-      C.side.color.set(col).multiplyScalar(0.38);
       C.goal = S ? heightFor(S.armies[T.id]) : BASE_H;
       const n = S ? S.armies[T.id] : 0;
       L.n = n; L.color = col;
@@ -597,6 +646,7 @@ export class WorldBoard {
   resize() {
     const w = this.el.clientWidth, h = this.el.clientHeight;
     this.renderer.setSize(w, h);
+    if (this.composer) { this.composer.setSize(w, h); this.tilt.forEach((p, i) => p.uniforms[i ? "v" : "h"].value = (i ? 1.15 / h : 1.15 / w)); }
     this.camera.aspect = w / h; this.camera.updateProjectionMatrix();
     (this.lineMats || []).forEach(m => m.resolution.set(w, h));
     const mode = w / h < 0.8 ? "p" : w / h < 1.4 ? "n" : "w";
@@ -659,6 +709,7 @@ export class WorldBoard {
       let shakeX = 0;
       if (C.shake) { const k = 1 - (now - C.shake) / 1200; if (k <= 0) C.shake = 0; else shakeX = Math.sin(now * 0.07) * 0.18 * k; }
       C.mesh.position.set(cx * (1 - C.k) + shakeX, 0, cz * (1 - C.k)); // grow around the country's middle
+      if (C.decor) { C.decor.position.set(C.mesh.position.x, C.h, C.mesh.position.z); C.decor.scale.set(C.k, 1, C.k); }
 
       // token: size (a bit bigger for big armies) and whether it shows
       const T = this.map.territories[i], L = this.labels[i];
@@ -731,6 +782,6 @@ export class WorldBoard {
     this.sparkPts.geometry.attributes.position.needsUpdate = true;
     this.sparkPts.geometry.attributes.color.needsUpdate = true;
 
-    this.renderer.render(this.scene, this.camera);
+    this.composer.render();
   }
 }

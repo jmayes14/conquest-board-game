@@ -17,7 +17,9 @@ makes the odds worse.
 - Rebuild with `npm install && npm run build-world`, which writes `data/world.json`.
 
 ## Look
-Realistic layer: the water has two drifting layers of ripples, reflects a sky, and shades from deep navy in open ocean to blue over the continental shelf to turquoise in the shallows. Countries show real terrain (mountains, plateaus) and land detail (desert vs. forest) under the owner's color, with rounded edges. A low northwest sun casts long shadows. Terrain textures are reprojected from NASA Blue Marble–based images in the three.js r160 examples (`npm run build-relief`).
+**Miniature diorama style** (current): chunky country pieces with earthy cliff sides in soft toy-paint colors; little low-poly mountains (snow-capped when high or cold) and trees placed from real geography (`npm run build-decor` writes `data/decor.json`); bright toy water with turquoise shallows; warm light; and a tilt-shift blur at the top and bottom of the view so the board looks like a small model.
+
+Earlier realistic layer, kept underneath: Realistic layer: the water has two drifting layers of ripples, reflects a sky, and shades from deep navy in open ocean to blue over the continental shelf to turquoise in the shallows. Countries show real terrain (mountains, plateaus) and land detail (desert vs. forest) under the owner's color, with rounded edges. A low northwest sun casts long shadows. Terrain textures are reprojected from NASA Blue Marble–based images in the three.js r160 examples (`npm run build-relief`).
 
 Game board with a gold-trimmed frame on a wooden table; an ocean with shallows and foam along the coasts; chip stacks for armies; city lights that brighten with more armies; a capture effect where the new owner's color spreads in from the attacker's side, followed by sparks.
 

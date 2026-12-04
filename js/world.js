@@ -12,7 +12,7 @@ const CONTINENTS = {
 };
 
 export async function loadWorld(url = "data/world.json") {
-  const data = await (await fetch(url)).json();
+  const [data, decor] = await Promise.all([fetch(url).then(r => r.json()), fetch("data/decor.json").then(r => r.json()).catch(() => ({ items: [] }))]);
   const territories = data.countries.map((c, i) => ({
     id: i, code: c.id, name: c.name, flag: c.flag, capital: c.capital, region: c.region,
     adj: c.adj, polys: c.polys, label: c.label, size: c.size, capitalXY: c.capitalXY, coastal: !c.landlocked,
@@ -33,7 +33,7 @@ export async function loadWorld(url = "data/world.json") {
   });
   territories.forEach(T => T.continent = continents.findIndex(c => c.territories.includes(T.id)));
   return {
-    territories, continents, regions: data.regions, seaLinks: data.sea, other: data.other, cities: data.cities, source: data.source,
+    territories, continents, decor: decor.items, regions: data.regions, seaLinks: data.sea, other: data.other, cities: data.cities, source: data.source,
     regionColor: r => REGION_COLORS[r % REGION_COLORS.length],
   };
 }
