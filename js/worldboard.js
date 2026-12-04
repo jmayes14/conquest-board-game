@@ -374,7 +374,9 @@ export class WorldBoard {
     const trunk = paint(at(new THREE.CylinderGeometry(0.03, 0.036, 0.11, 5), 0.055), 0x6b4a2b);
     const per = this.map.territories.map(() => []);
     const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0);
-    (this.map.decor || []).forEach(([t, x, z, kind, size, cap]) => {
+    (this.map.decor || []).forEach(([t, x, z, kind, size, cap], k) => {
+      if (kind === 0 && k % 2) return;   // keep half the mountains so countries stay easy to see
+      size *= kind === 0 ? 0.6 : 0.85;   // smaller pieces: mountains a lot, trees a little
       q.setFromAxisAngle(up, (x * 7.3 + z * 3.1) % (Math.PI * 2));
       m4.compose(new THREE.Vector3(x, 0, z), q, new THREE.Vector3(size, size * (kind ? 1 : 0.9 + (size - 1) * 0.4), size));
       const parts = kind === 0 ? (cap ? [rock, snow] : [rock]) : [leaves, trunk];
@@ -403,7 +405,7 @@ export class WorldBoard {
     this.composer.addPass(new OutputPass());
     this.composer.setPixelRatio(Math.min(devicePixelRatio, 2));
     this.composer.setSize(w, h);
-    hp.uniforms.h.value = 1.15 / w; vp.uniforms.v.value = 1.15 / h;
+    hp.uniforms.h.value = 0.7 / w; vp.uniforms.v.value = 0.7 / h;
   }
 
   /* ---------- city lights ---------- */
@@ -646,7 +648,7 @@ export class WorldBoard {
   resize() {
     const w = this.el.clientWidth, h = this.el.clientHeight;
     this.renderer.setSize(w, h);
-    if (this.composer) { this.composer.setSize(w, h); this.tilt.forEach((p, i) => p.uniforms[i ? "v" : "h"].value = (i ? 1.15 / h : 1.15 / w)); }
+    if (this.composer) { this.composer.setSize(w, h); this.tilt.forEach((p, i) => p.uniforms[i ? "v" : "h"].value = (i ? 0.7 / h : 0.7 / w)); }
     this.camera.aspect = w / h; this.camera.updateProjectionMatrix();
     (this.lineMats || []).forEach(m => m.resolution.set(w, h));
     const mode = w / h < 0.8 ? "p" : w / h < 1.4 ? "n" : "w";
@@ -696,7 +698,7 @@ export class WorldBoard {
       if (tint) c.lerp(tint, 0.38 + 0.08 * Math.sin(time * 1.5));
       if (i === this.hover) c.lerp(WHITE, 0.15);
       // countries outside the continent you're looking at fade back
-      if (this.focusSet && !this.focusSet.has(i) && i !== selected && !targets.has(i)) c.lerp(GRAY, 0.55).multiplyScalar(0.3);
+      if (this.focusSet && !this.focusSet.has(i) && i !== selected && !targets.has(i)) c.lerp(GRAY, 0.2).multiplyScalar(0.72);
       C.top.color.copy(c);
       const lift = i === this.hover ? 1.2 : i === selected ? 0.7 : targets.has(i) ? 0.2 : 0; // hovered country pops up
       C.h += (C.goal + lift - C.h) * 0.14;
