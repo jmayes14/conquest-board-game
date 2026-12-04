@@ -616,11 +616,11 @@ export class WorldBoard {
       // countries outside the continent you're looking at fade back
       if (this.focusSet && !this.focusSet.has(i) && i !== selected && !targets.has(i)) c.lerp(GRAY, 0.55).multiplyScalar(0.3);
       C.top.color.copy(c);
-      const lift = i === this.hover ? 2.0 : i === selected ? 1.0 : targets.has(i) ? 0.2 : 0; // hovered country pops up
+      const lift = i === this.hover ? 1.2 : i === selected ? 0.7 : targets.has(i) ? 0.2 : 0; // hovered country pops up
       C.h += (C.goal + lift - C.h) * 0.14;
       // hovered / selected countries also grow, so tiny ones (Togo, Israel, Luxembourg) become easy to see
       const T0 = this.map.territories[i];
-      const grow = i === this.hover || i === selected ? THREE.MathUtils.clamp((0.09 * camDist) / T0.size, 1.06, 5) : 1;
+      const grow = i === this.hover || i === selected ? THREE.MathUtils.clamp((0.045 * camDist) / T0.size, 1.04, 2.2) : 1;
       C.k = (C.k || 1) + (grow - (C.k || 1)) * 0.16;
       const [cx, cz] = T0.label;
       C.mesh.scale.set(C.k, C.h, C.k);
