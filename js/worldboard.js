@@ -399,24 +399,19 @@ export class WorldBoard {
   }
 
   drawToken(L, n, color) {
-    const x = L.tok.cv.getContext("2d"), c = 80;
+    // a small solid disc in the owner's color with a white number, like a map pin
+    const x = L.tok.cv.getContext("2d"), c = 80, r = 54;
     x.clearRect(0, 0, 160, 160);
-    // soft shadow under the piece
-    x.save(); x.shadowColor = "rgba(0,0,0,0.55)"; x.shadowBlur = 14; x.shadowOffsetY = 5;
-    x.fillStyle = color; x.beginPath(); x.arc(c, c - 2, 62, 0, Math.PI * 2); x.fill(); x.restore();
-    // owner-colored ring with a little shine
-    const ring = x.createLinearGradient(0, 18, 0, 142);
-    ring.addColorStop(0, "rgba(255,255,255,0.35)"); ring.addColorStop(0.5, "rgba(255,255,255,0)"); ring.addColorStop(1, "rgba(0,0,0,0.25)");
-    x.fillStyle = ring; x.beginPath(); x.arc(c, c - 2, 62, 0, Math.PI * 2); x.fill();
-    // dark center
-    const mid = x.createRadialGradient(c, c - 16, 6, c, c - 2, 48);
-    mid.addColorStop(0, "#1c2836"); mid.addColorStop(1, "#0a121b");
-    x.fillStyle = mid; x.beginPath(); x.arc(c, c - 2, 47, 0, Math.PI * 2); x.fill();
-    x.strokeStyle = "rgba(255,255,255,0.18)"; x.lineWidth = 2; x.beginPath(); x.arc(c, c - 2, 47, 0, Math.PI * 2); x.stroke();
-    // the number
-    const str = String(n), size = str.length >= 3 ? 46 : 60;
-    x.fillStyle = "#fff"; x.font = `800 ${size}px Inter, system-ui, sans-serif`; x.textAlign = "center"; x.textBaseline = "middle";
-    x.fillText(str, c, c + 1);
+    x.save(); x.shadowColor = "rgba(0,0,0,0.45)"; x.shadowBlur = 10; x.shadowOffsetY = 4;
+    x.fillStyle = color; x.beginPath(); x.arc(c, c, r, 0, Math.PI * 2); x.fill(); x.restore();
+    const shine = x.createLinearGradient(0, c - r, 0, c + r); // a gentle top light
+    shine.addColorStop(0, "rgba(255,255,255,0.22)"); shine.addColorStop(0.55, "rgba(255,255,255,0)"); shine.addColorStop(1, "rgba(0,0,0,0.18)");
+    x.fillStyle = shine; x.beginPath(); x.arc(c, c, r, 0, Math.PI * 2); x.fill();
+    x.strokeStyle = "rgba(255,255,255,0.9)"; x.lineWidth = 6; x.beginPath(); x.arc(c, c, r - 3, 0, Math.PI * 2); x.stroke();
+    const str = String(n), size = str.length >= 3 ? 50 : 66;
+    x.font = `800 ${size}px Inter, system-ui, sans-serif`; x.textAlign = "center"; x.textBaseline = "middle";
+    x.lineJoin = "round"; x.strokeStyle = "rgba(0,0,0,0.35)"; x.lineWidth = 6; x.strokeText(str, c, c + 3);
+    x.fillStyle = "#fff"; x.fillText(str, c, c + 3);
     L.tok.tex.needsUpdate = true;
   }
 
@@ -632,7 +627,7 @@ export class WorldBoard {
       const T = this.map.territories[i], L = this.labels[i];
       const inView = !this.focusSet || this.focusSet.has(i);
       const key3 = i === this.hover || i === selected || targets.has(i);
-      L.s = Math.min(0.042, 0.03 + 0.0035 * Math.log2(Math.max(1, L.n)));
+      L.s = Math.min(0.033, 0.025 + 0.0025 * Math.log2(Math.max(1, L.n)));
       L.vis = !!this.S && (inView || T.size / camDist > 0.045 || key3);
       // the name tag: when it matters, or for big countries when zoomed in
       L.showTag = L.vis && (key3 || (inView && T.size / camDist > 0.07));
@@ -651,7 +646,7 @@ export class WorldBoard {
       b[0] += (g[0] - b[0]) * 0.2; b[1] += (g[1] - b[1]) * 0.2;
       const moved = Math.hypot(b[0] - T.label[0], b[1] - T.label[1]) > L.s * camDist * 0.45;
       const y = C.h + (moved ? 0.7 : 0.45);
-      const big = i === this.hover || i === selected ? 1.18 : 1;
+      const big = 1;
       L.tok.sp.visible = L.vis; L.tok.sp.position.set(b[0], y, b[1]); L.tok.sp.scale.set(L.s * big, L.s * big, 1);
       L.tag.sp.visible = L.showTag; L.tag.sp.position.set(b[0], y, b[1]);
       L.tag.sp.scale.set(0.013 * L.tag.aspect, 0.013, 1);
