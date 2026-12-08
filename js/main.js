@@ -4,6 +4,8 @@ import * as G from "./game.js";
 import { WorldBoard } from "./worldboard.js";
 import { aiAction } from "./ai.js";
 import { decideEvent, aiDecide, active } from "./events.js";
+import { progress, attackCrosses, captureWouldCross, HOME_BONUS } from "./secrets.js";
+import { AS_OF } from "./leaders.js";
 
 const $ = id => document.getElementById(id);
 const map = await loadWorld();
@@ -21,6 +23,9 @@ let busy = false, cpuRunning = false;
 let eventMode = "normal"; // world events: off / normal / chaos
 let view = -1;             // which continent the camera shows (-1 = whole world)
 let turnShown = "";
+let rounds = 15;           // game length
+let cardOpen = false;      // is the current player's secret card showing?
+let alertShown = null;
 
 /* ---------- start screen ---------- */
 const seats = [
@@ -45,12 +50,19 @@ function drawEvMode() {
     `<button data-m="${k}" class="${eventMode === k ? "on" : ""}">${l}</button>`).join("")}</div>`;
 }
 drawEvMode();
+function drawLength() {
+  $("lenMode").innerHTML = `<span>Game length</span><div class="seg">${G.ROUND_OPTIONS.map(r =>
+    `<button data-r="${r}" class="${rounds === r ? "on" : ""}">${r} rounds</button>`).join("")}</div>`;
+}
+drawLength();
+$("lenMode").addEventListener("click", e => { const b = e.target.closest("button[data-r]"); if (b) { rounds = +b.dataset.r; drawLength(); } });
 $("evMode").addEventListener("click", e => { const b = e.target.closest("button[data-m]"); if (b) { eventMode = b.dataset.m; drawEvMode(); } });
 $("seats").addEventListener("input", e => { if (e.target.dataset.i) seats[+e.target.dataset.i].name = e.target.value || `Player ${+e.target.dataset.i + 1}`; });
 $("startBtn").onclick = () => {
   const players = seats.filter(s => s.type !== "off");
   if (players.length < 2) return toast("You need at least 2 players.");
-  S = G.newGame(map, players.map(p => ({ name: p.name, type: p.type })), { events: eventMode });
+  S = G.newGame(map, players.map(p => ({ name: p.name, type: p.type })), { events: eventMode, rounds });
+  cardOpen = false; alertShown = null;
   evShownFor = null; $("eventCard").hidden = true;
   sel = tgt = battle = null; amount = 1;
   $("start").hidden = true; $("win").hidden = true;
@@ -71,7 +83,9 @@ const P = i => S.players[i];
 const me = () => P(S.turn);
 const isHuman = () => S && S.phase !== "over" && me().type === "human";
 const tname = t => `<b>${T[t].name}</b>`;
-const pname = i => `<span style="color:${P(i).color};font-weight:700">${P(i).name}</span>`;
+const pname = i => i < 0 ? `<span style="color:${G.NEUTRAL_COLOR};font-weight:700">Neutral</span>` : `<span style="color:${P(i).color};font-weight:700">${P(i).name}</span>`;
+const colorOf = t => S.owner[t] < 0 ? G.NEUTRAL_COLOR : P(S.owner[t]).color;
+const pcolor = i => i < 0 ? G.NEUTRAL_COLOR : P(i).color;
 let toastTimer;
 function toast(msg) { $("toast").innerHTML = msg; $("toast").hidden = false; clearTimeout(toastTimer); toastTimer = setTimeout(() => $("toast").hidden = true, 2600); }
 
@@ -99,7 +113,7 @@ function refresh() {
   // top bar
   $("turnDot").style.cssText = `color:${me().color};background:${me().color}`;
   $("who").textContent = me().name + (me().type === "cpu" ? " (computer)" : "");
-  $("round").textContent = "Round " + S.round;
+  $("round").textContent = `Round ${S.round} of ${S.maxRounds}`;
   const order = ["reinforce", "attack", "fortify"], cur = S.phase === "occupy" ? "attack" : S.phase;
   document.querySelectorAll(".steps li").forEach(li => {
     const i = order.indexOf(li.dataset.p), c = order.indexOf(cur);
@@ -110,9 +124,19 @@ function refresh() {
   const k = S.round + ":" + S.turn;
   if (S.phase === "reinforce" && me().type === "human" && turnShown !== k) { turnShown = k; viewContinent(homeContinent(S.turn)); }
   if (S.phase === "event") showEvent(); else $("eventCard").hidden = true;
+  const al = S.redLineAlert;
+  if (al && alertShown !== al) {
+    alertShown = al;
+    board.flash(P(al.p).home, "#ff3b3b");
+    toast(`🚩 ${pname(al.p)} crossed their secret red line! <small>(Fallout cards are coming in the next update.)</small>`);
+  }
   if (S.phase === "over") {
-    $("winText").textContent = P(S.winner).name + " wins!";
-    $("winSub").textContent = `Took over the whole world in ${S.round} rounds.`;
+    $("winText").textContent = `${P(S.winner).name} wins!`;
+    $("winSub").innerHTML = {
+      objective: `${P(S.winner).leader.name} completed their secret objective and held it for a full round.`,
+      time: `After ${S.maxRounds} rounds, ${P(S.winner).leader.name} was closest to their secret objective.`,
+      world: `${P(S.winner).leader.name} took over the whole world.`,
+    }[S.winReason] + revealHTML();
     setTimeout(() => $("win").hidden = false, 900);
   }
 }
@@ -136,16 +160,50 @@ function targetList(from) {
   const ts = G.attackTargets(S, map, from).sort((a, b) => S.armies[a] - S.armies[b]);
   return `<div class="tlist">${ts.map(t => `<button data-t="${t}" title="${T[t].continent !== T[from].continent ? "On another continent: the camera will fly there" : ""}">
     <span>${T[t].flag} ${T[t].name}${T[t].continent !== T[from].continent ? ` <i>✈ ${map.continents[T[t].continent].name}</i>` : ""}</span>
-    <b style="color:${P(S.owner[t]).color}">${S.armies[t]}</b></button>`).join("")}</div>`;
+    <b style="color:${colorOf(t)}">${S.armies[t]}</b></button>`).join("")}</div>`;
 }
 function vsHTML(a, b) {
-  return `<div class="vs"><div class="side"><small>${T[a].name}</small><b style="color:${P(S.owner[a]).color}">${S.armies[a]}</b></div>
-    <div class="sw">⚔️</div><div class="side"><small>${T[b].name}</small><b style="color:${P(S.owner[b]).color}">${S.armies[b]}</b></div></div>`;
+  return `<div class="vs"><div class="side"><small>${T[a].name}</small><b style="color:${colorOf(a)}">${S.armies[a]}</b></div>
+    <div class="sw">⚔️</div><div class="side"><small>${T[b].name}</small><b style="color:${colorOf(b)}">${S.armies[b]}</b></div></div>`;
 }
 
 function drawPanel() {
   drawPanelBody();
+  $("panel").insertAdjacentHTML("afterbegin", doneHTML());
+  if (isHuman()) $("panel").insertAdjacentHTML("beforeend", cardHTML(S.turn));
   $("panel").insertAdjacentHTML("beforeend", newsHTML());
+}
+
+/* ---------- secret cards ---------- */
+const bar = pct => `<div class="bar"><i style="width:${Math.round(pct * 100)}%"></i></div>`;
+function cardHTML(p) {
+  const pl = P(p), H = T[pl.home], pr = progress(S, p);
+  if (!cardOpen) return `<button class="secretBtn" data-act="card">🔒 Show my secret card <small>(make sure nobody else is looking)</small></button>`;
+  return `<div class="secret">
+    <div class="who">${H.flag} <div><b>${pl.leader.name}</b><small>${pl.leader.title} of ${H.name}</small></div></div>
+    <p class="hint">${pl.leader.bio}</p>
+    <p class="hint">Home country: <b>${H.name}</b>. You get +${HOME_BONUS} armies each turn while you hold it.</p>
+    <h5>🎯 Secret objective: ${pl.objective.title}</h5>
+    <p>${pl.objective.text}</p>
+    ${bar(pr.pct)}<p class="hint">${pr.have} of ${pr.need} so far. Finish it and still hold it when your next turn starts, and you win. Otherwise, whoever is closest after ${S.maxRounds} rounds wins.</p>
+    <h5>🚩 Secret red line</h5>
+    <p>${pl.redLine.text}</p>
+    <p class="hint">You're allowed to cross it, but it costs you. Crossed so far: <b>${pl.crossings}</b>.</p>
+    <button class="ghost" data-act="card">Hide card</button>
+  </div>`;
+}
+// someone finished their objective: warn everyone
+function doneHTML() {
+  const d = S.players.map((pl, i) => pl.done != null && pl.alive ? i : -1).filter(i => i >= 0);
+  return d.map(i => `<div class="alarm">⏰ ${pname(i)} completed their objective: <b>${P(i).objective.title}</b>. Take back one of their countries before their next turn, or they win!</div>`).join("");
+}
+function revealHTML() {
+  return `<table class="reveal"><tr><th>Leader</th><th>Objective</th><th>Red line</th></tr>` + G.standings(S).map(x => {
+    const pl = P(x.p);
+    return `<tr><td>${pname(x.p)}<small>${T[pl.home].flag} ${pl.leader.name}</small></td>
+      <td><b>${pl.objective.title}</b>${bar(x.pct)}<small>${x.have} of ${x.need}</small></td>
+      <td>${pl.redLine.text}<small>Crossed ${pl.crossings} ${pl.crossings === 1 ? "time" : "times"}</small></td></tr>`;
+  }).join("") + `</table><p class="fine">Leaders as of ${AS_OF}.</p>`;
 }
 function drawPanelBody() {
   const el = $("panel");
@@ -160,7 +218,7 @@ function drawPanelBody() {
     const info = G.reinforceInfo(S, map, S.turn);
     el.innerHTML = `<h3>Place new armies</h3>
       <div class="big">${S.reinforcements}</div>
-      <p class="hint">${info.base} for your land${info.bonus ? ` + ${info.bonus} region bonus (${info.regions.join(", ")})` : ""}${info.blocked.length ? ` · no bonus from ${info.blocked.join(", ")} (drought)` : ""}${info.halved ? " · halved this round" : ""}${info.penalty ? ` · −${info.penalty} from an event` : ""}</p>
+      <p class="hint">${info.base} for your land${info.bonus ? ` + ${info.bonus} region bonus (${info.regions.join(", ")})` : ""}${info.home ? ` + ${info.home} for holding ${T[me().home].name}` : ""}${info.blocked.length ? ` · no bonus from ${info.blocked.join(", ")} (drought)` : ""}${info.halved ? " · halved this round" : ""}${info.penalty ? ` · −${info.penalty} from an event` : ""}</p>
       <p>Click your glowing countries to add armies. Hover over any country to pop it up and see it clearly.</p>
       <p class="hint" style="margin-top:12px">Armies per click:</p>
       <div class="seg">${[1, 3, "all"].map(a => `<button data-amt="${a}" class="${amount === a ? "on" : ""}">${a === "all" ? "All" : "+" + a}</button>`).join("")}</div>`;
@@ -168,7 +226,8 @@ function drawPanelBody() {
     let body;
     if (sel == null) body = `<p>Click one of your glowing countries to attack <b>from</b>. It needs at least 2 armies.</p>`;
     else if (tgt == null) body = `<p>Attacking from ${tname(sel)} (${S.armies[sel]} armies). Click a glowing enemy country, or pick one here:</p>` + targetList(sel);
-    else body = vsHTML(sel, tgt) + `<div class="btns"><button class="danger" data-act="roll" ${S.armies[sel] < 2 ? "disabled" : ""}>Roll dice</button>
+    else body = vsHTML(sel, tgt) + (attackCrosses(S, map, sel, tgt) ? `<div class="warn">🚩 Attacking ${T[tgt].name} crosses your secret red line.</div>`
+        : captureWouldCross(S, S.turn, tgt) ? `<div class="warn">🚩 Taking another player's country this turn crosses your secret red line.</div>` : "") + `<div class="btns"><button class="danger" data-act="roll" ${S.armies[sel] < 2 ? "disabled" : ""}>Roll dice</button>
         <button data-act="blitz" ${S.armies[sel] < 2 ? "disabled" : ""} title="Keep rolling until you win or run out">Keep rolling</button></div>`;
     el.innerHTML = `<h3>Attack</h3>${body}${battleHTML()}<div class="btns"><button class="primary" data-act="endAttack">Done attacking →</button></div>`;
   } else if (S.phase === "occupy") {
@@ -200,7 +259,8 @@ function drawLegend() {
   const counts = S.players.map((_, i) => S.owner.filter(o => o === i).length);
   const total = S.players.map((_, i) => S.armies.reduce((s, a, t) => s + (S.owner[t] === i ? a : 0), 0));
   $("legend").innerHTML = `<h4>PLAYERS · COUNTRIES · ARMIES</h4>` + S.players.map((p, i) =>
-    `<div class="pl ${p.alive ? "" : "out"}"><span class="dot" style="background:${p.color};color:${p.color};width:10px;height:10px"></span>${p.name}<span>${counts[i]} · ${total[i]}</span></div>`).join("") +
+    `<div class="pl ${p.alive ? "" : "out"}"><span class="dot" style="background:${p.color};color:${p.color};width:10px;height:10px"></span><span class="nm">${p.name}<small title="${p.leader.name}, ${p.leader.title} of ${T[p.home].name}. ${p.leader.bio}">${T[p.home].flag} ${p.leader.name}</small></span><span>${counts[i]} · ${total[i]}</span></div>`).join("") +
+    `<div class="pl"><span class="dot" style="background:${G.NEUTRAL_COLOR};color:${G.NEUTRAL_COLOR};width:10px;height:10px"></span>Neutral<span>${S.owner.filter(o => o < 0).length}</span></div>` +
     `<details class="rd" ${regionsOpen ? "open" : ""}><summary><h4 class="rh">REGION BONUSES</h4></summary><div class="regions">` + map.regions.map(is => {
     const o = G.regionOwner(S, map, is.id), have = is.territories.filter(t => S.owner[t] === S.turn).length;
     return `<div class="is"><span>${o >= 0 ? `<span class="dot" style="background:${P(o).color};color:${P(o).color};width:9px;height:9px"></span> ` : ""}${is.name}</span><span class="cnt">${have}/${is.territories.length}</span><span class="bonus">+${is.bonus}</span></div>`;
@@ -241,7 +301,8 @@ board.onHover = (t, e) => {
   if (t == null) { tip.hidden = true; return; }
   const is = map.regions[T[t].region];
   tip.innerHTML = `<b>${T[t].flag} ${T[t].name}</b><small>${is.name}${T[t].capital ? " · capital " + T[t].capital : ""}</small>` +
-    (S ? `${pname(S.owner[t])} · ${S.armies[t]} ${S.armies[t] === 1 ? "army" : "armies"}` : "");
+    (S ? `${pname(S.owner[t])} · ${S.armies[t]} ${S.armies[t] === 1 ? "army" : "armies"}` : "") +
+    (S ? S.players.map(pl => pl.home === t ? `<small>🏠 Home of ${pl.leader.name}, ${pl.leader.title}</small><small class="bio">${pl.leader.bio}</small>` : "").join("") : "");
   tip.style.left = e.clientX + "px"; tip.style.top = e.clientY + "px"; tip.hidden = false;
 };
 
@@ -283,7 +344,7 @@ async function doAttack(keepGoing) {
     if (!r) break;
     battle = r;
     if (r.aLoss) board.flash(r.from, "#ff3b3b");
-    if (r.captured) board.capture(r.to, r.from, P(r.defender).color);
+    if (r.captured) board.capture(r.to, r.from, pcolor(r.defender));
     else if (r.dLoss) board.flash(r.to, "#ff3b3b");
     if (r.captured) moveN = S.pending ? S.pending.max : 1;
     refresh();
@@ -305,6 +366,7 @@ $("panel").addEventListener("click", async e => {
   }
   if (b.dataset.amt) { amount = b.dataset.amt === "all" ? "all" : +b.dataset.amt; return refresh(); }
   switch (b.dataset.act) {
+    case "card": cardOpen = !cardOpen; return refresh();
     case "roll": return doAttack(false);
     case "blitz": return doAttack(true);
     case "endAttack": G.endAttack(S); sel = tgt = battle = null; break;
@@ -312,8 +374,8 @@ $("panel").addEventListener("click", async e => {
       const to = S.pending.to; G.occupy(S, map, moveN); battle = null;
       sel = G.canAttackFrom(S, map, to) ? to : null; tgt = null; break;
     }
-    case "fortify": G.fortify(S, map, sel, tgt, moveN); sel = tgt = null; break;
-    case "endTurn": G.endTurn(S, map); sel = tgt = null; break;
+    case "fortify": G.fortify(S, map, sel, tgt, moveN); sel = tgt = null; cardOpen = false; break;
+    case "endTurn": G.endTurn(S, map); sel = tgt = null; cardOpen = false; break;
   }
   refresh(); maybeCpu();
 });
@@ -376,7 +438,7 @@ async function runCpu() {
       sel = a.from; tgt = a.to;
       const r = G.attack(S, map, a.from, a.to); battle = r;
       if (r.aLoss) board.flash(r.from, "#ff3b3b");
-      if (r.captured) board.capture(r.to, r.from, P(r.defender).color);
+      if (r.captured) board.capture(r.to, r.from, pcolor(r.defender));
       else if (r.dLoss) board.flash(r.to, "#ff3b3b");
       wait = r.captured ? 900 : 420;
     }

@@ -1,6 +1,7 @@
 // A simple computer opponent. Each call returns the next single move,
 // so the screen can show it step by step.
 import { enemyNeighbors, attackTargets, connected, regionOwner } from "./game.js";
+import { attackCrosses, captureWouldCross } from "./secrets.js";
 
 let attacksThisTurn = 0, turnKey = "";
 
@@ -31,11 +32,15 @@ export function aiAction(S, map) {
   if (S.phase === "occupy") {
     const { from, to, max, min } = S.pending;
     const stillThreatened = enemyNeighbors(S, map, from).filter(e => e !== to).length > 0;
-    return { type: "occupy", n: stillThreatened ? Math.max(min, Math.ceil(max / 2)) : max };
+    let n = stillThreatened ? Math.max(min, Math.ceil(max / 2)) : max;
+    if (from === S.players[p].home) n = Math.max(min, Math.min(n, max - 5)); // keep a guard at home
+    return { type: "occupy", n };
   }
 
   if (S.phase === "attack") {
     let best = null, bs = -Infinity;
+    const goal = S.players[p].objective?.targets ? new Set(S.players[p].objective.targets) : null;
+    const home = S.players[p].home;
     if (attacksThisTurn < 40) mine.forEach(from => {
       if (S.armies[from] < 3) return;
       attackTargets(S, map, from).forEach(to => {
@@ -43,7 +48,12 @@ export function aiAction(S, map) {
         const isl = map.territories[to].region;
         const completes = regionProgress(S, map, p, to) + 1 / map.regions[isl].territories.length >= 0.999;
         const breaks = regionOwner(S, map, isl) >= 0 ? 2 : 0;
-        const s = S.armies[from] / (S.armies[to] + 1) + (completes ? 3 : 0) + breaks;
+        let s = S.armies[from] / (S.armies[to] + 1) + (completes ? 3 : 0) + breaks;
+        if (goal && goal.has(to)) s += 2.5;                       // part of my secret objective
+        if (S.owner[to] >= 0 && S.players[S.owner[to]].home === to) s += 1;           // someone's home country
+        if (from === home && S.armies[from] <= 6) return;         // keep a guard of 6 at home
+        if (attackCrosses(S, map, from, to) || captureWouldCross(S, p, to)) s -= 9; // red line: only for a huge chance
+        if (s <= 0) return;                                       // not worth it
         if (s > bs) { bs = s; best = { from, to }; }
       });
     });

@@ -45,6 +45,8 @@
     <p class="sub">A 3D strategy game played on the real world: 197 countries.</p>
     <div id="seats"></div>
     <div id="evMode"></div>
+    <div id="lenMode"></div>
+    <p class="fine">Each player is dealt a random home country and plays as its real leader, with a secret objective and a secret red line. You start with just your home country; the rest of the world is neutral.</p>
     <div class="row">
       <button class="primary" id="startBtn">Start game</button>
       <button class="ghost" data-open="help">How to play</button>
@@ -58,7 +60,11 @@
   <div class="card help">
     <button class="x" data-close>✕</button>
     <h2>How to play</h2>
-    <p><b>Goal (for now):</b> take over every country. A country's color shows who owns it, and the number on its round token is how many armies are there. No token means just 1 army. Hover over a country and it pops up off the board so you can see it clearly. <i>Objectives, red lines, leaders and CEOs are coming next.</i></p>
+    <p><b>Your role:</b> at the start you're dealt a random <b>home country</b> and play as its real leader. It's the <b>only country you start with</b> (10 armies), and you get <b>+2 armies every turn</b> while you still hold it.</p>
+    <p><b>Neutral countries:</b> every other country starts <b>neutral</b> (pale stone color) with 1 to 3 local armies. Neutral countries never attack. Capture them to grow, until you run into the other leaders.</p>
+    <p><b>How to win:</b> you also get a <b>secret objective</b>, like "hold 5 of the 10 biggest oil producers." Click <b>🔒 Show my secret card</b> on your turn to see it. Complete it and <b>still hold it when your next turn starts</b>, and you win. Everyone is warned when you complete it, so they get one round to stop you. If nobody does it, whoever is <b>closest to their objective</b> when the last round ends wins.</p>
+    <p><b>Your red line:</b> your card also has a <b>secret red line</b>, something you promised never to do, like "never attack across the sea." You're allowed to cross it, but everyone sees that you did, and it will cost you (Fallout cards are coming next). The game warns you before an attack would cross it.</p>
+    <p><b>The map:</b> a country's color shows who owns it, and the number on its round token is how many armies are there. No token means just 1 army. Hover over a country and it pops up so you can see it clearly.</p>
     <ol>
       <li><b>Reinforce.</b> You get new armies at the start of your turn: at least 3, more if you own lots of land, plus a <b>bonus</b> for owning every country in a region (see the list on the left). Click your countries to place them.</li>
       <li><b>Attack</b> (as much as you want). Click one of your countries with 2+ armies, then a neighboring enemy. You roll up to 3 dice and the defender rolls up to 2. The highest dice are compared, then the second-highest. Higher number wins, and <b>ties go to the defender</b>. Each loss removes 1 army. Get an enemy country down to 0 and you capture it, then move armies in.</li>

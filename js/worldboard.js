@@ -578,7 +578,7 @@ export class WorldBoard {
     }
     this.map.territories.forEach(T => {
       const C = this.countries[T.id], L = this.labels[T.id];
-      const col = S ? S.players[S.owner[T.id]].color : this.map.regionColor(T.region);
+      const col = S ? (S.owner[T.id] >= 0 ? S.players[S.owner[T.id]].color : "#b4bcc6") : this.map.regionColor(T.region); // light gray = neutral
       C.color.set(col);
       C.goal = S ? heightFor(S.armies[T.id]) : BASE_H;
       const n = S ? S.armies[T.id] : 0;

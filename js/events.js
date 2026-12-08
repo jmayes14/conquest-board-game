@@ -120,7 +120,7 @@ export const EVENTS = {
     icon: "⚔️", title: "War breaks out", weight: 3, choice: true,
     pick: (S, map) => {
       const pairs = [];
-      map.territories.forEach(A => A.adj.forEach(b => { if (A.id < b && S.owner[A.id] !== S.owner[b]) pairs.push([A.id, b]); }));
+      map.territories.forEach(A => A.adj.forEach(b => { if (A.id < b && S.owner[A.id] >= 0 && S.owner[b] >= 0 && S.owner[A.id] !== S.owner[b]) pairs.push([A.id, b]); }));
       if (!pairs.length) return null;
       const [a, b] = rnd(pairs);
       const others = alive(S).filter(p => p !== S.owner[a] && p !== S.owner[b]);
@@ -143,7 +143,7 @@ export const EVENTS = {
   },
   oil: {
     icon: "🛢️", title: "Oil discovered", weight: 2, choice: true,
-    pick: (S, map) => { const t = rnd(map.territories).id; return { t, p: S.owner[t] }; },
+    pick: (S, map) => { const c = map.territories.filter(T => S.owner[T.id] >= 0); if (!c.length) return null; const t = rnd(c).id; return { t, p: S.owner[t] }; },
     options: (S, map, w) => [
       { key: "drill", label: "Drill right away", desc: `${map.territories[w.t].name} +4 armies, but every enemy neighbor gets nervous and gains 1` },
       { key: "sell", label: "Sell the drilling rights", desc: "+1 army in 3 of your other countries, and nobody notices" },

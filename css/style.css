@@ -116,8 +116,8 @@ input[type=range] { width: 100%; accent-color: #ffd966; margin-top: 10px; }
 }
 
 /* world events */
-#evMode { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 12px; padding: 8px 10px; border-radius: 12px; background: rgba(255,255,255,.04); border: 1px solid var(--line); font-weight: 600; font-size: 14px; }
-#evMode .seg { margin: 0; } #evMode .seg button { padding: 5px 10px; font-size: 12.5px; }
+#evMode, #lenMode { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 12px; padding: 8px 10px; border-radius: 12px; background: rgba(255,255,255,.04); border: 1px solid var(--line); font-weight: 600; font-size: 14px; }
+#evMode .seg, #lenMode .seg { margin: 0; } #evMode .seg button, #lenMode .seg button { padding: 5px 10px; font-size: 12.5px; }
 #eventCard { position: fixed; left: 50%; bottom: 22px; transform: translateX(-50%); width: min(520px, calc(100vw - 32px)); padding: 18px 20px; z-index: 6;
   border-color: rgba(255,120,90,.45); box-shadow: 0 0 0 1px rgba(255,120,90,.15), 0 18px 60px rgba(0,0,0,.6); animation: evIn .5s cubic-bezier(.2,.9,.3,1.2); }
 #eventCard.good { border-color: rgba(255,217,102,.5); }
@@ -155,3 +155,26 @@ input[type=range] { width: 100%; accent-color: #ffd966; margin-top: 10px; }
 #legend details.rd summary { cursor: pointer; list-style: none; }
 #legend details.rd summary::-webkit-details-marker { display: none; }
 #legend details.rd summary h4::after { content: " ▸"; } #legend details.rd[open] summary h4::after { content: " ▾"; }
+
+/* secret card, red line warnings, objective alarm */
+.secretBtn { width: 100%; margin-top: 14px; padding: 10px; text-align: left; line-height: 1.35; }
+.secretBtn small { display: block; opacity: .65; font-weight: 400; }
+.secret { margin-top: 14px; padding: 12px; border-radius: 12px; background: rgba(255,217,102,.07); border: 1px solid rgba(255,217,102,.35); }
+.secret .who { display: flex; gap: 10px; align-items: center; font-size: 28px; }
+.secret .who b { display: block; font-size: 15px; } .secret .who small { display: block; font-size: 12px; opacity: .7; }
+.secret h5 { margin: 12px 0 4px; font-size: 13px; color: var(--gold); }
+.secret p { margin: 4px 0; font-size: 13px; }
+.bar { height: 7px; margin: 6px 0 2px; border-radius: 4px; background: rgba(255,255,255,.1); overflow: hidden; }
+.bar i { display: block; height: 100%; background: linear-gradient(90deg, #58b97a, #efc04e); }
+.warn { margin: 10px 0 0; padding: 8px 10px; border-radius: 10px; background: rgba(226,100,90,.16); border: 1px solid rgba(226,100,90,.5); font-size: 13px; }
+.alarm { margin: 0 0 12px; padding: 9px 11px; border-radius: 10px; background: rgba(239,192,78,.15); border: 1px solid rgba(239,192,78,.6); font-size: 13px; }
+#legend .pl .nm { display: flex; flex-direction: column; line-height: 1.2; min-width: 0; }
+#legend .pl .nm small { opacity: .65; font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#legend .pl span:last-child { white-space: nowrap; }
+#tip small + small { margin-top: 2px; }
+table.reveal { width: 100%; margin: 16px 0 6px; border-collapse: collapse; text-align: left; font-size: 13px; }
+table.reveal th { font-size: 11px; letter-spacing: .08em; opacity: .6; padding: 4px 6px; }
+table.reveal td { padding: 8px 6px; border-top: 1px solid var(--line); vertical-align: top; }
+table.reveal small { display: block; opacity: .7; margin-top: 2px; }
+
+#tip small.bio { max-width: 260px; white-space: normal; opacity: .8; font-style: italic; }

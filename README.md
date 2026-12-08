@@ -27,13 +27,21 @@ Game board with a gold-trimmed frame on a wooden table; an ocean with shallows a
 Uses JavaScript modules, so it needs a tiny local web server (opening the file directly won't work):
 
     cd ~/conquest-board-game
-    python3 -m http.server 8771
+    python3 tools/serve.py
 
 Then open http://localhost:8771. Add `#watch` to the URL to watch three computers play.
 
 ## Getting around
 A continent bar (or keys 0–7) flies the camera to each continent. Other continents fade back, and every country on the one you're viewing shows its army count. Your turn starts on your strongest continent. The attack panel lists all targets, including ones across the ocean.
 Army pins: every country with 2 or more armies has a small round pin in the owner's color, with a white number and a thin white edge. Countries with just 1 army hide their pin to keep the board clean; it shows when you point at or pick the country. Tokens stay the same size on screen at any zoom, grow a little with bigger armies, and spread apart in crowded areas with a thin line back to their country. Countries are separated by thin dark gaps, like puzzle pieces: each country is pulled in slightly over a dark board layer. There are no drawn border lines. The board is flat. Hovering over a country pops it up and enlarges it, by up to about 2 times for tiny countries like Togo, Israel or Luxembourg and shows a name tag. The selected country stays raised and enlarged.
+
+## Leaders, objectives and red lines
+- **Home country:** each player is dealt a random home country from 22 big countries and plays as its real leader. It's the only country you start with (10 armies), and you get +2 armies every turn while you hold it.
+- **Neutral countries:** every other country starts neutral (pale stone color) with 1–3 armies. Neutral countries never attack; you grow by capturing them. Leaders live in `js/leaders.js` with an "as of" date (checked December 4, 2026). Israel (no government formed after its October 2026 election), Spain (caretaker prime minister) and Iran (active war) are left out on purpose.
+- **Secret objective:** one of 11, such as "Control the oil" (hold 5 of the 10 biggest oil producers), "Rule the sea lanes", "Take the Security Council", "Rule Africa" (half the countries there) or "Build an empire". You only see your own, by clicking **Show my secret card** on your turn.
+- **Winning:** complete your objective and still hold it when your next turn starts (everyone is warned and gets one round to stop you). Otherwise, after the chosen number of rounds (10, 15 or 25), whoever is closest to their objective wins.
+- **Secret red line:** one of 6, such as never attack across the sea, never attack another player in your own region, never let your home country fall, or never take more than 3 countries from other players in a turn (neutral countries don't count for those two). Crossing it is allowed; everyone is told, and it counts at most once per turn. The game warns you before an attack would cross it. Players with an island home never get the sea line, and 2-player games skip "never attack the weakest player."
+- Rules live in `js/secrets.js`. Fallout cards for crossing a red line come next.
 
 ## World events
 Every 3–5 rounds (random), or every round in Chaos mode, something happens. The mode is picked on the start screen.
@@ -47,6 +55,8 @@ Every 3–5 rounds (random), or every round in Chaos mode, something happens. Th
 - `js/world.js` loads the world data
 - `js/game.js` the rules; the whole game is one plain state object (ready for online play)
 - `js/events.js` world events (pure rules)
+- `js/leaders.js` real leaders by home country, with an "as of" date
+- `js/secrets.js` home countries, secret objectives and red lines (pure rules)
 - `js/ai.js` the computer opponent
 - `js/worldboard.js` the 3D world board (Three.js 0.160 from jsDelivr)
 - `js/main.js` panels, clicks and turn flow
@@ -55,9 +65,9 @@ Every 3–5 rounds (random), or every round in Chaos mode, something happens. Th
 1. ~~3D board~~ (done; island prototype is in git history)
 2. ~~Real-world map, 197 countries~~ (done)
 3. ~~Core rules: reinforce, attack, move~~ (done)
-4. Roles: leaders (armies) and CEOs (money and deals), with real names kept in one data file
-5. Secret objectives, secret red lines, Fallout cards
-6. Neutral countries (not everyone starts owning land)
+4. Roles: ~~leaders with random home countries~~ (done); CEOs (money and deals) still to do
+5. ~~Secret objectives, secret red lines~~ (done); Fallout cards still to do
+6. ~~Neutral countries~~ (done: everyone starts with only their home country)
 7. Online multiplayer (plan: Firebase, room codes)
 8. Polish: ~~board, ocean, tokens, city lights, capture effect~~ (done); still to do: red line effect, sound, 3D dice
 9. Publish (GitHub Pages)

@@ -2,8 +2,13 @@
 // saved, or sent to other players' screens when we add online multiplayer.
 
 import { scheduleNext, startEvent, active } from "./events.js";
+import { deal, progress, attackCrosses, cross, HOME_BONUS, HOME_START, MAX_CAPTURES } from "./secrets.js";
+
+export const ROUND_OPTIONS = [10, 15, 25]; // how long a game lasts
 
 export const COLORS = ["#e2645a", "#4f8fdc", "#efc04e", "#58b97a"]; // soft toy-paint colors
+export const NEUTRAL = -1;            // a country nobody owns yet
+export const NEUTRAL_COLOR = "#b4bcc6"; // cool light gray, unlike any player color
 
 export function shuffle(a) {
   for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; }
@@ -15,18 +20,16 @@ const log = (S, p, msg) => { S.log.push({ p, msg }); if (S.log.length > 60) S.lo
 
 export function newGame(map, players, opts = {}) {
   const n = map.territories.length, P = players.length;
-  const owner = Array(n), armies = Array(n).fill(1);
-  shuffle([...Array(n).keys()]).forEach((t, i) => owner[t] = i % P);
+  // every country starts neutral, with a small local army of 1-3
+  const owner = Array(n).fill(NEUTRAL), armies = Array.from({ length: n }, () => 1 + Math.floor(Math.random() * 3));
   const S = { players: players.map((p, i) => ({ ...p, color: COLORS[i], alive: true })), owner, armies,
     turn: 0, round: 1, phase: "reinforce", reinforcements: 0, pending: null, winner: null, log: [],
-    eventMode: opts.events || "normal", effects: [], event: null, lastEvent: null, nextEvent: Infinity };
+    eventMode: opts.events || "normal", effects: [], event: null, lastEvent: null, nextEvent: Infinity,
+    maxRounds: opts.rounds || 15, capturesThisTurn: 0, playerCaptures: 0, redLineAlert: null, winReason: null };
   scheduleNext(S);
-  const start = Math.ceil(n / P) + { 2: 40, 3: 30, 4: 24 }[P]; // one army per country plus extras
-  for (let p = 0; p < P; p++) {
-    const mine = owned(S, p);
-    for (let left = start - mine.length; left > 0; left--) armies[mine[Math.floor(Math.random() * mine.length)]]++;
-  }
-  log(S, -1, "The world has been divided. Let the game begin!");
+  deal(S, map); // each player gets only a home country, plus a secret objective and red line
+  S.players.forEach(pl => armies[pl.home] = HOME_START);
+  log(S, -1, "Every leader starts with just their home country. The rest of the world is neutral. Let the game begin!");
   beginTurn(S, map);
   return S;
 }
@@ -44,19 +47,29 @@ export function reinforceInfo(S, map, p) {
   const blocked = new Set(active(S, "noBonus").map(e => e.region));
   const paying = held.filter(r => !blocked.has(r.id));
   const bonus = paying.reduce((s, is) => s + is.bonus, 0);
-  let total = base + bonus;
+  const pl = S.players[p];
+  const home = pl.home != null && S.owner[pl.home] === p ? HOME_BONUS : 0; // leader bonus for holding your home country
+  let total = base + bonus + home;
   const halved = active(S, "recession").length > 0;
   if (halved) total = Math.ceil(total / 2);
   const penalty = active(S, "reinfPenalty").filter(e => e.p === p).reduce((s, e) => s + e.amount, 0);
   total = Math.max(1, total - penalty);
-  return { base, bonus, regions: paying.map(i => i.name), blocked: held.filter(r => blocked.has(r.id)).map(r => r.name), halved, penalty, total };
+  return { base, bonus, regions: paying.map(i => i.name), blocked: held.filter(r => blocked.has(r.id)).map(r => r.name), halved, penalty, home, total };
 }
 
 function beginTurn(S, map) {
+  // still holding a completed objective one round later? that's a win
+  const pl = S.players[S.turn];
+  if (pl.done != null) {
+    if (progress(S, S.turn).pct >= 1) return finish(S, S.turn, "objective");
+    pl.done = null;
+    log(S, S.turn, "was stopped just short of their objective.");
+  }
   S.phase = "reinforce";
   S.reinforcements = reinforceInfo(S, map, S.turn).total;
   S.effects = S.effects.filter(e => !(e.type === "reinfPenalty" && e.p === S.turn)); // used up
   S.pending = null;
+  S.capturesThisTurn = 0; S.playerCaptures = 0;
   log(S, S.turn, `gets ${S.reinforcements} new armies.`);
 }
 
@@ -82,6 +95,7 @@ export const canAttackFrom = (S, map, t) => S.owner[t] === S.turn && S.armies[t]
 export function attack(S, map, from, to) {
   if (S.phase !== "attack" || !canAttackFrom(S, map, from) || S.owner[to] === S.turn || !map.territories[from].adj.includes(to) || routeBlocked(S, map, from, to)) return null;
   const defender = S.owner[to];
+  if (attackCrosses(S, map, from, to)) cross(S, S.turn); // allowed, but it counts
   const a = Math.min(3, S.armies[from] - 1), d = Math.min(2, S.armies[to]);
   const ad = Array.from({ length: a }, rollDie).sort((x, y) => y - x);
   const dd = Array.from({ length: d }, rollDie).sort((x, y) => y - x);
@@ -92,8 +106,17 @@ export function attack(S, map, from, to) {
   if (S.armies[to] === 0) {
     res.captured = true;
     S.owner[to] = S.turn;
-    log(S, S.turn, `captured ${map.territories[to].name} from ${S.players[defender].name}.`);
-    if (owned(S, defender).length === 0) {
+    S.capturesThisTurn++;
+    const them = S.players[defender]; // undefined for a neutral country
+    log(S, S.turn, `captured ${map.territories[to].name}${them ? " from " + them.name : ""}.`);
+    const me = S.players[S.turn];
+    if (them) S.playerCaptures++;
+    if (them && me.redLine?.kind === "greedy" && S.playerCaptures > MAX_CAPTURES) cross(S, S.turn);
+    if (them && them.home === to) {
+      log(S, S.turn, `took ${them.name}'s home country!`);
+      if (them.redLine?.kind === "home") cross(S, defender);
+    }
+    if (them && owned(S, defender).length === 0) {
       S.players[defender].alive = false;
       log(S, S.turn, `knocked ${S.players[defender].name} out of the game!`);
     }
@@ -101,7 +124,7 @@ export function attack(S, map, from, to) {
     S.pending = { from, to, min: a, max: S.armies[from] - 1 };
     if (owned(S, S.turn).length === map.territories.length) {
       occupy(S, map, S.pending.max);
-      S.phase = "over"; S.winner = S.turn;
+      S.phase = "over"; S.winner = S.turn; S.winReason = "world";
       log(S, S.turn, "controls every territory and wins!");
     }
   }
@@ -138,9 +161,17 @@ export function fortify(S, map, from, to, n) {
 
 export function endTurn(S, map) {
   if (S.phase === "over") return;
+  // finished your secret objective? everyone gets one round to stop you
+  const pl = S.players[S.turn];
+  if (progress(S, S.turn).pct >= 1 && pl.done == null) {
+    pl.done = S.round;
+    log(S, S.turn, `has completed their secret objective (${pl.objective.title})! Stop them before their next turn, or they win.`);
+  }
   const P = S.players.length;
   let next = S.turn;
   do { next = (next + 1) % P; if (next === 0) S.round++; } while (!S.players[next].alive);
+  // out of time: whoever is closest to their objective wins
+  if (S.round > S.maxRounds) { S.round = S.maxRounds; return finish(S, closest(S), "time"); }
   S.turn = next;
   // a new round: maybe a world event happens first
   if (next === firstAlive(S) && S.round >= S.nextEvent && startEvent(S, map)) { S.phase = "event"; return; }
@@ -156,4 +187,16 @@ export function finishEvent(S, map) {
   S.event = null;
   beginTurn(S, map);
   return true;
+}
+
+// ranking for the end of the game: closest to their objective, then most countries
+export function standings(S) {
+  const n = p => S.owner.filter(o => o === p).length;
+  return S.players.map((_, p) => ({ p, ...progress(S, p), countries: n(p) }))
+    .sort((a, b) => S.players[b.p].alive - S.players[a.p].alive || b.pct - a.pct || b.countries - a.countries);
+}
+const closest = S => standings(S)[0].p;
+function finish(S, p, reason) {
+  S.phase = "over"; S.winner = p; S.winReason = reason;
+  log(S, p, reason === "objective" ? "completed their secret objective and wins!" : `is closest to their objective after ${S.maxRounds} rounds and wins!`);
 }
