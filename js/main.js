@@ -82,6 +82,8 @@ $("speedBtn").onclick = () => { speed = speed === 4 ? 1 : speed * 2; $("speedBtn
 const P = i => S.players[i];
 const me = () => P(S.turn);
 const isHuman = () => S && S.phase !== "over" && me().type === "human";
+// "President of the United States", not "President of United States"
+const ofName = n => /^(United |Netherlands|Philippines)/.test(n) ? "the " + n : n;
 const tname = t => `<b>${T[t].name}</b>`;
 const pname = i => i < 0 ? `<span style="color:${G.NEUTRAL_COLOR};font-weight:700">Neutral</span>` : `<span style="color:${P(i).color};font-weight:700">${P(i).name}</span>`;
 const colorOf = t => S.owner[t] < 0 ? G.NEUTRAL_COLOR : P(S.owner[t]).color;
@@ -180,7 +182,7 @@ function cardHTML(p) {
   const pl = P(p), H = T[pl.home], pr = progress(S, p);
   if (!cardOpen) return `<button class="secretBtn" data-act="card">🔒 Show my secret card <small>(make sure nobody else is looking)</small></button>`;
   return `<div class="secret">
-    <div class="who">${H.flag} <div><b>${pl.leader.name}</b><small>${pl.leader.title} of ${H.name}</small></div></div>
+    <div class="who">${H.flag} <div><b>${pl.leader.name}</b><small>${pl.leader.title} of ${ofName(H.name)}</small></div></div>
     <p class="hint">${pl.leader.bio}</p>
     <p class="hint">Home country: <b>${H.name}</b>. You get +${HOME_BONUS} armies each turn while you hold it.</p>
     <h5>🎯 Secret objective: ${pl.objective.title}</h5>
@@ -259,7 +261,7 @@ function drawLegend() {
   const counts = S.players.map((_, i) => S.owner.filter(o => o === i).length);
   const total = S.players.map((_, i) => S.armies.reduce((s, a, t) => s + (S.owner[t] === i ? a : 0), 0));
   $("legend").innerHTML = `<h4>PLAYERS · COUNTRIES · ARMIES</h4>` + S.players.map((p, i) =>
-    `<div class="pl ${p.alive ? "" : "out"}"><span class="dot" style="background:${p.color};color:${p.color};width:10px;height:10px"></span><span class="nm">${p.name}<small title="${p.leader.name}, ${p.leader.title} of ${T[p.home].name}. ${p.leader.bio}">${T[p.home].flag} ${p.leader.name}</small></span><span>${counts[i]} · ${total[i]}</span></div>`).join("") +
+    `<div class="pl ${p.alive ? "" : "out"}"><span class="dot" style="background:${p.color};color:${p.color};width:10px;height:10px"></span><span class="nm">${p.name}<small title="${p.leader.name}, ${p.leader.title} of ${ofName(T[p.home].name)}. ${p.leader.bio}">${T[p.home].flag} ${p.leader.name}</small></span><span>${counts[i]} · ${total[i]}</span></div>`).join("") +
     `<div class="pl"><span class="dot" style="background:${G.NEUTRAL_COLOR};color:${G.NEUTRAL_COLOR};width:10px;height:10px"></span>Neutral<span>${S.owner.filter(o => o < 0).length}</span></div>` +
     `<details class="rd" ${regionsOpen ? "open" : ""}><summary><h4 class="rh">REGION BONUSES</h4></summary><div class="regions">` + map.regions.map(is => {
     const o = G.regionOwner(S, map, is.id), have = is.territories.filter(t => S.owner[t] === S.turn).length;
