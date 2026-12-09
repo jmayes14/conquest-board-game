@@ -23,6 +23,8 @@ Earlier realistic layer, kept underneath: Realistic layer: the water has two dri
 
 Game board with a gold-trimmed frame on a wooden table; an ocean with shallows and foam along the coasts; chip stacks for armies; city lights that brighten with more armies; a capture effect where the new owner's color spreads in from the attacker's side, followed by sparks.
 
+**Play it online:** https://jmayes14.github.io/conquest-board-game/
+
 ## Run it
 Uses JavaScript modules, so it needs a tiny local web server (opening the file directly won't work):
 
@@ -70,4 +72,4 @@ Every 3–5 rounds (random), or every round in Chaos mode, something happens. Th
 6. ~~Neutral countries~~ (done: everyone starts with only their home country)
 7. Online multiplayer (plan: Firebase, room codes)
 8. Polish: ~~board, ocean, tokens, city lights, capture effect~~ (done); still to do: red line effect, sound, 3D dice
-9. Publish (GitHub Pages)
+9. ~~Publish (GitHub Pages)~~ (done: https://jmayes14.github.io/conquest-board-game/)
